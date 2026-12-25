@@ -61,7 +61,8 @@
   /* ------------------------------------------------------------ navigation */
   function go(page) {
     document.body.dataset.page = page; // the root-level media layer shows only on Home
-    // The live video plays only on Home; other pages show the frozen poster behind the glass.
+    setWindowGlass(page);
+    // The live video plays only on Home.
     const hv = $("#hero-video");
     if (page === "home") { if (hv.getAttribute("data-src") && !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) hv.play().catch(() => {}); }
     else hv.pause();
@@ -98,6 +99,7 @@
     $("#st-pm").textContent = S.presentmon.ready ? (S.presentmon.bundled ? "Bundled Intel PresentMon · ready" : "Custom path · ready") : "NOT FOUND";
     renderThemes();
     applyGlass(S.glass_on, S.glass_px);
+    setWindowGlass(document.body.dataset.page);
     $("#st-glass").checked = !!S.glass_on;
     $("#st-glass-px").value = S.glass_px;
     $("#st-glass-val").textContent = S.glass_px + "px";
@@ -188,13 +190,25 @@
     });
   }
   document.addEventListener("input", (e) => { if (e.target.matches && e.target.matches("input[type=range].slider")) fillSliders(); });
+  // Window glass: on every page except Home, the window gets the Windows backdrop (native side).
+  function setWindowGlass(page) {
+    const on = !!S.glass_on && page !== "home";
+    const root = document.documentElement;
+    // Only switch the page to transparent once the native window confirms the backdrop (no host = no glass).
+    if (!on || !api || !api.set_window_glass) { root.classList.remove("win-glass"); if (api && api.set_window_glass) api.set_window_glass(false).catch(() => {}); return; }
+    api.set_window_glass(true)
+      .then((r) => root.classList.toggle("win-glass", !!(r && r.ok)))
+      .catch(() => root.classList.remove("win-glass"));
+  }
   function applyGlass(on, px) {
-    document.documentElement.classList.toggle("glass-off", !on);
-    document.documentElement.style.setProperty("--glass-blur", Math.max(0, Math.min(30, Number(px) || 0)) + "px");
+    const p = Math.max(0, Math.min(30, Number(px) || 0));
+    // Windows sets the blur amount itself, so the intensity slider sets how strong the tint is.
+    document.documentElement.style.setProperty("--glass-tint", (0.25 + (p / 30) * 0.5).toFixed(2));
   }
   $("#st-glass").addEventListener("change", async (e) => {
     S.glass_on = e.target.checked;
     applyGlass(S.glass_on, S.glass_px);
+    setWindowGlass(document.body.dataset.page);
     await api.set_glass(S.glass_on, S.glass_px);
   });
   $("#st-glass-px").addEventListener("input", (e) => {
