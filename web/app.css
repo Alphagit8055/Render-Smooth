@@ -244,7 +244,6 @@ td.r, th.r { text-align: right; }
 .theme-card .meta { padding: 12px 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .theme-card .meta b { font-weight: 600; }
 .theme-card .meta small { display: block; color: var(--on-surface-variant); font-size: 11.5px; }
-.slider { width: 100%; accent-color: var(--primary); }
 
 /* ------------------------------------------------ settings */
 .kv { display: grid; grid-template-columns: 180px 1fr; gap: 8px 16px; font-size: 13px; }
@@ -270,10 +269,45 @@ footer .status-line { color: var(--on-surface); }
 @media (max-width: 1100px) { .g4 { grid-template-columns: repeat(2, minmax(0,1fr)); } .theme-grid { grid-template-columns: repeat(2, minmax(0,1fr)); } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
-/* ------------------------------------------------ UI glass blur (Settings toggle + intensity) */
+/* ------------------------------------------------ modern sliders (custom track + thumb; --fill set by JS) */
+input[type=range].slider { -webkit-appearance: none; appearance: none; width: 100%; height: 22px; margin: 0;
+  background: transparent; cursor: pointer; --fill: 50%; }
+input[type=range].slider:focus { outline: none; }
+input[type=range].slider::-webkit-slider-runnable-track { height: 6px; border-radius: 999px;
+  background: linear-gradient(to right, var(--primary-glow) 0 var(--fill), rgba(255,255,255,.12) var(--fill) 100%); }
+input[type=range].slider::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 18px; height: 18px;
+  margin-top: -6px; border-radius: 50%; background: #fff; border: 3px solid var(--primary-glow);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary-glow) 20%, transparent), 0 2px 8px rgba(0,0,0,.45);
+  transition: transform 140ms ease, box-shadow 140ms ease; }
+input[type=range].slider:hover::-webkit-slider-thumb { transform: scale(1.12); }
+input[type=range].slider:active::-webkit-slider-thumb { transform: scale(1.18); }
+input[type=range].slider:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 6px color-mix(in srgb, var(--primary-glow) 40%, transparent); }
+input[type=range].slider::-moz-range-track { height: 6px; border-radius: 999px; background: rgba(255,255,255,.12); }
+input[type=range].slider::-moz-range-progress { height: 6px; border-radius: 999px; background: var(--primary-glow); }
+input[type=range].slider::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #fff;
+  border: 3px solid var(--primary-glow); box-shadow: 0 2px 8px rgba(0,0,0,.45); }
+
+/* ------------------------------------------------ modern scrollbar (matches the theme accent) */
+main { scrollbar-width: thin; scrollbar-color: rgba(168,85,247,.45) transparent; }
+main::-webkit-scrollbar { width: 10px; }
+main::-webkit-scrollbar-track { background: transparent; }
+main::-webkit-scrollbar-thumb { background: rgba(168,85,247,.42); border-radius: 999px; border: 3px solid transparent; background-clip: padding-box; }
+main::-webkit-scrollbar-thumb:hover { background: rgba(168,85,247,.72); background-clip: padding-box; }
+
+/* ------------------------------------------------ window glass (UI glass blur toggle + intensity)
+   Home keeps the sharp, live video with no glass. Every other page shows the selected theme as a
+   frozen, blurred backdrop (the poster, not the live video, so the blur costs nothing per frame)
+   and its panels turn translucent so the blur shows through. */
 :root { --glass-blur: 14px; }
-.glass-off { --glass-blur: 0px; }
-.card, .topbar, .pills span, .theme-chip, .list {
+html.glass-off { --glass-blur: 0px; }
+body:not([data-page="home"]) .hero-bg { display: none; }
+html:not(.glass-off) body:not([data-page="home"]) .hero-bg { display: block; }
+html:not(.glass-off) body:not([data-page="home"]) #hero-video,
+html:not(.glass-off) body:not([data-page="home"]) .hero-fade { display: none; }
+html:not(.glass-off) body:not([data-page="home"]) .hero-media { filter: blur(var(--glass-blur)); transform: scale(1.06); }
+html:not(.glass-off) body:not([data-page="home"]) .hero-dim { background: rgba(5,3,8,.5); }
+html:not(.glass-off) body:not([data-page="home"]) .card {
+  background: color-mix(in srgb, var(--surface-container) 72%, transparent);
   -webkit-backdrop-filter: blur(var(--glass-blur)); backdrop-filter: blur(var(--glass-blur)); }
-.glass-off .topbar, .glass-off .card, .glass-off .pills span, .glass-off .theme-chip, .glass-off .list {
-  -webkit-backdrop-filter: none; backdrop-filter: none; }
+html:not(.glass-off) body:not([data-page="home"]) .topbar {
+  -webkit-backdrop-filter: blur(var(--glass-blur)); backdrop-filter: blur(var(--glass-blur)); }

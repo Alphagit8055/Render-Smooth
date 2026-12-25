@@ -245,8 +245,8 @@ def main():
 
     entries.extend(_web_entries())
     assets = REPO / "assets"
-    for mp4 in sorted(assets.glob("*.mp4")):
-        entries.append((f"assets\\{mp4.name}", str(mp4), False, "b"))
+    for mp4 in sorted((assets / "hd").glob("*.mp4")):
+        entries.append((f"assets\\hd\\{mp4.name}", str(mp4), False, "b"))
     for pv in sorted((assets / "theme_previews").glob("*.png")):
         entries.append((f"assets\\theme_previews\\{pv.name}", str(pv), True, "b"))
     pm_exe = assets / "PresentMon.exe"
@@ -295,9 +295,9 @@ def main():
     keys = set(arch.toc.keys())
     for key in ("rendersmooth", "PYZ.pyz", "python315.dll", "_tkinter.pyd", "psutil\\_psutil_windows.pyd",
                 "PresentMon.exe", "assets\\logo.ico", "web\\index.html", "web\\app.js", "web\\app.css",
-                "assets\\video.mp4", "assets\\video 8.mp4", "WebView2Loader.dll"):
+                "assets\\hd\\video_hd.mp4", "assets\\hd\\video_8_hd.mp4", "WebView2Loader.dll"):
         assert key in keys, f"missing entry: {key}"
-    assert sum(1 for k in keys if k.startswith("assets\\") and k.endswith(".mp4")) == 8, "8 theme videos expected"
+    assert sum(1 for k in keys if k.startswith("assets\\hd\\") and k.endswith(".mp4")) == 8, "8 theme videos expected"
     assert sum(1 for k in keys if k.startswith("assets\\theme_previews\\")) == 9
     rs = arch.extract("rendersmooth")
     assert rs[:4] == b"\xe3\x00\x00\x00", rs[:4].hex()
