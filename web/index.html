@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Render Smooth 3.0</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="topbar" id="topbar">
+    <div class="brand">
+      <img src="/assets/logo_64.png" alt="">
+      <div><b>RENDER SMOOTH</b><small id="ver">v3.0</small></div>
+    </div>
+    <nav class="tabs">
+      <button class="tab active" data-go="home">Home</button>
+      <button class="tab" data-go="diagnose">Diagnose</button>
+      <button class="tab" data-go="fps">FPS &amp; Frame Time</button>
+      <button class="tab" data-go="fixes">Fixes</button>
+      <button class="tab" data-go="live">Live Boost</button>
+      <button class="tab" data-go="log">Activity Log</button>
+      <button class="tab" data-go="themes">Themes</button>
+      <button class="tab" data-go="settings">Settings</button>
+    </nav>
+    <span class="admin-pill" id="admin">ADMINISTRATOR</span>
+  </header>
+
+  <main id="main">
+    <!-- ============================================================ HOME -->
+    <section class="page active" id="page-home">
+      <div class="hero" id="hero">
+        <img class="poster" id="hero-poster" alt="" src="">
+        <video id="hero-video" muted loop playsinline autoplay preload="auto" class="hidden"></video>
+        <div class="shade"></div>
+        <div class="content">
+          <div class="eyebrow">GAMELOOP &amp; MUMU OPTIMIZER</div>
+          <h2>RENDER <span>SMOOTH</span></h2>
+          <p>Eliminate emulator micro-stutters, lock silky frame pacing, and monitor real-time PresentMon telemetry, with zero DLL injection and no anti-cheat risk.</p>
+          <div class="pills">
+            <span>0 DLL Injections</span><span>1-Click Reversible</span><span>Read-Only ETW</span><span>24+ Engine Exes</span>
+          </div>
+          <div class="hero-actions">
+            <button class="btn primary" data-go="diagnose" data-run="1">RUN DIAGNOSIS</button>
+            <button class="btn" data-go="fps">View FPS Panel</button>
+          </div>
+        </div>
+        <div class="theme-chip" id="theme-chip">Theme: —</div>
+      </div>
+
+      <div class="theme-cta"><button class="btn teal" data-go="themes">Theme Selection</button></div>
+
+      <h2 class="section-title">Everything You Need for Silky Frame Pacing</h2>
+      <p class="section-sub">Select any module to jump straight in</p>
+      <div class="grid g4">
+        <div class="card link feature" data-go="diagnose"><div class="icon">✓</div><h3>Smart Diagnose</h3>
+          <p>10-point hardware, hypervisor, GPU scheduling, and power-plan audit with an instant Render Health score.</p><div class="go">Open Diagnose →</div></div>
+        <div class="card link feature" data-go="fps"><div class="icon">≈</div><h3>FPS &amp; Frame Time</h3>
+          <p>Track live FPS, 1% lows, P99 frame time, jitter, and stutter spikes in real time via PresentMon.</p><div class="go">Open Telemetry →</div></div>
+        <div class="card link feature" data-go="fixes"><div class="icon">⚙</div><h3>Reversible Fixes</h3>
+          <p>Force high-performance GPU routing, disable fullscreen optimizations, and clear shader caches safely.</p><div class="go">Open Fixes →</div></div>
+        <div class="card link feature" data-go="live"><div class="icon">⚡</div><h3>Live Boost</h3>
+          <p>Auto-elevate emulator engines, opt out of EcoQoS throttling, and tame noisy background apps on launch.</p><div class="go">Open Live Boost →</div></div>
+      </div>
+    </section>
+
+    <!-- ============================================================ DIAGNOSE -->
+    <section class="page" id="page-diagnose">
+      <div class="page-head row">
+        <div><h1>Diagnose</h1><p>GameLoop &amp; MuMu Player optimizer. Windows build, GPU, power and emulator audit.</p></div>
+        <div class="spacer"></div>
+        <button class="btn primary" id="btn-run">Run Diagnosis</button>
+        <button class="btn" id="btn-export">Export Report</button>
+      </div>
+      <div class="grid g3" style="margin-bottom:16px">
+        <div class="card row" style="gap:18px">
+          <div class="ring" id="ring"><b id="health-pct">--%</b></div>
+          <div><div class="label">Render health</div><div id="health-sub" class="muted">Run a diagnosis to score this PC.</div></div>
+        </div>
+        <div class="card"><div class="label">Emulators detected</div><div class="value" id="emu-count">--</div><div class="muted" id="emu-sub">GameLoop + MuMu Player</div></div>
+        <div class="card"><div class="label">Live boost</div><div class="value" id="diag-boost" style="font-size:18px">Standby</div><div class="muted">Ready when you play</div></div>
+      </div>
+      <div class="filters" style="margin-bottom:10px">
+        <button class="tab active" data-filter="all">All</button>
+        <button class="tab" data-filter="issues">Issues</button>
+        <button class="tab" data-filter="passed">Passed</button>
+        <span class="spacer" style="flex:1"></span>
+        <span class="muted" id="diag-status">Not run yet</span>
+      </div>
+      <div class="list" id="findings"><div class="finding"><div></div><div class="muted">No results yet. Click Run Diagnosis.</div><div></div></div></div>
+      <p class="muted" style="font-size:12px;margin-top:10px">Double-click any finding marked [fix: …] to apply it (backed up &amp; reversible).</p>
+    </section>
+
+    <!-- ============================================================ FPS -->
+    <section class="page" id="page-fps">
+      <div class="page-head row">
+        <div><h1>FPS &amp; Frame Time</h1><p>Read-only PresentMon ETW capture. Nothing is injected into the emulator.</p></div>
+        <div class="spacer"></div>
+        <select id="pm-target" class="card" style="padding:8px 12px;border-radius:999px">
+          <option value="auto_fallback">Auto (emulators, fallback to active app)</option>
+          <option value="auto">Auto (GameLoop / MuMu engines only)</option>
+          <option value="all">All visible presents</option>
+        </select>
+        <button class="btn primary" id="btn-pm">Start Monitor</button>
+        <button class="btn" id="btn-csv">Export CSV</button>
+      </div>
+      <div class="grid g4" style="margin-bottom:16px">
+        <div class="card"><div class="label">Live FPS</div><div class="value" id="fps-live" style="color:var(--info)">--</div></div>
+        <div class="card"><div class="label">1% low</div><div class="value" id="fps-low1" style="color:var(--warning)">--</div></div>
+        <div class="card"><div class="label">P99 frame time</div><div class="value" id="fps-p99" style="color:var(--magenta)">--</div></div>
+        <div class="card"><div class="label">Smooth score</div><div class="value" id="fps-score" style="color:var(--success)">--</div></div>
+      </div>
+      <div class="grid g2">
+        <div class="card"><div class="label" style="margin-bottom:10px">Frame time history (ms)</div><canvas id="ft-chart" class="chart" width="600" height="160"></canvas></div>
+        <div class="card"><div class="label" style="margin-bottom:10px">Frame time distribution</div><div class="bar-wrap" id="hist"></div></div>
+      </div>
+      <div class="grid g4" style="margin-top:16px">
+        <div class="card"><div class="label">Jitter</div><div class="value" id="fps-jitter" style="font-size:20px">--</div></div>
+        <div class="card"><div class="label">Stutters</div><div class="value" id="fps-stutter" style="font-size:20px">--</div></div>
+        <div class="card"><div class="label">Frames captured</div><div class="value" id="fps-frames" style="font-size:20px">0</div></div>
+        <div class="card"><div class="label">Present mode</div><div class="value" id="fps-mode" style="font-size:16px">--</div></div>
+      </div>
+      <p class="muted" id="pm-line" style="margin-top:12px;font-size:12.5px">PresentMon: checking…</p>
+    </section>
+
+    <!-- ============================================================ FIXES -->
+    <section class="page" id="page-fixes">
+      <div class="page-head row">
+        <div><h1>Fixes</h1><p>Each fix is backed up to %APPDATA%\RenderSmooth\backup.json and can be undone.</p></div>
+        <div class="spacer"></div>
+        <button class="btn danger" id="btn-undo-all">Undo all fixes</button>
+      </div>
+      <div class="list" id="fixes-list"></div>
+      <p class="muted" style="font-size:12px;margin-top:12px">Turning off the hypervisor breaks WSL2, Docker Desktop and Windows Sandbox until you undo it, and needs a Windows restart.</p>
+    </section>
+
+    <!-- ============================================================ LIVE BOOST -->
+    <section class="page" id="page-live">
+      <div class="page-head row">
+        <div><h1>Live Boost</h1><p>Raises emulator engine priority and opts them out of EcoQoS throttling. Nothing inside the emulator is touched.</p></div>
+        <div class="spacer"></div>
+        <span class="badge muted" id="live-badge">● STANDBY</span>
+        <button class="btn primary" id="btn-live">Start Live Boost</button>
+      </div>
+      <div class="grid g4" style="margin-bottom:16px">
+        <div class="card"><div class="label">CPU total</div><div class="value" id="lv-cpu">--</div></div>
+        <div class="card"><div class="label">RAM</div><div class="value" id="lv-ram">--</div><div class="muted" id="lv-ram-sub"></div></div>
+        <div class="card"><div class="label">Engine CPU</div><div class="value" id="lv-eng">--</div></div>
+        <div class="card"><div class="label">Hitches (60 s)</div><div class="value" id="lv-hitch">0</div><div class="muted" id="lv-worst"></div></div>
+      </div>
+      <div class="grid g2">
+        <div class="card">
+          <div class="label" style="margin-bottom:10px">Targets</div>
+          <div id="lv-profiles" class="grid" style="gap:8px"></div>
+          <div class="grid" style="gap:8px;margin-top:12px">
+            <label class="check"><input type="checkbox" id="lv-boost"><span class="txt"><b>Raise engine priority</b><span>Above-normal CPU priority for emulator engines.</span></span></label>
+            <label class="check"><input type="checkbox" id="lv-lower"><span class="txt"><b>Lower noisy background apps</b><span>Only processes not in your protected list.</span></span></label>
+          </div>
+        </div>
+        <div class="card">
+          <div class="label" style="margin-bottom:10px">Engine processes</div>
+          <table><thead><tr><th>Process</th><th class="r">Count</th></tr></thead><tbody id="lv-table"><tr><td class="muted" colspan="2">Start Live Boost to see running engines.</td></tr></tbody></table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ LOG -->
+    <section class="page" id="page-log">
+      <div class="page-head row">
+        <div><h1>Activity Log</h1><p id="log-count">0 events</p></div>
+        <div class="spacer"></div>
+        <button class="btn" id="btn-copy">Copy</button>
+        <button class="btn" id="btn-save">Save</button>
+        <button class="btn" id="btn-clear">Clear</button>
+      </div>
+      <div class="log" id="logbox"></div>
+    </section>
+
+    <!-- ============================================================ THEMES -->
+    <section class="page" id="page-themes">
+      <div class="page-head row">
+        <div><h1>Theme Selection</h1><p>One PNG and eight videos. The Home hero plays the selected theme, dimmed for text.</p></div>
+        <div class="spacer"></div>
+        <div style="min-width:260px"><div class="label">Dim <span id="dim-val" class="mono">55%</span></div>
+          <input class="slider" type="range" min="0" max="85" id="dim"></div>
+      </div>
+      <div class="theme-grid" id="theme-grid"></div>
+    </section>
+
+    <!-- ============================================================ SETTINGS -->
+    <section class="page" id="page-settings">
+      <div class="page-head"><h1>Settings &amp; Safety</h1><p>Preferences, backups, undo controls, and Render Smooth 3.0 hard safety guarantees.</p></div>
+      <div class="grid g2">
+        <div class="card">
+          <div class="label" style="margin-bottom:10px">Preferences (saved locally)</div>
+          <div class="grid" style="gap:8px">
+            <label class="check"><input type="checkbox" id="st-auto"><span class="txt"><b>Auto-start Live Boost</b><span>When a selected emulator is running.</span></span></label>
+            <label class="check"><input type="checkbox" id="st-boost"><span class="txt"><b>Raise engine priority</b><span>Used by Live Boost.</span></span></label>
+            <label class="check"><input type="checkbox" id="st-lower"><span class="txt"><b>Lower noisy background apps</b><span>Used by Live Boost.</span></span></label>
+          </div>
+          <div style="margin-top:14px"><div class="label" style="margin-bottom:6px">Extra process names (comma separated)</div>
+            <input class="text" id="st-extra" placeholder="e.g. myemulator.exe"></div>
+          <div class="row" style="margin-top:12px"><button class="btn primary sm" id="st-save">Save preferences</button><span class="muted" id="st-msg"></span></div>
+        </div>
+        <div class="card">
+          <div class="label" style="margin-bottom:10px">Custom emulator executables</div>
+          <div id="st-exes" class="grid" style="gap:8px"></div>
+          <div class="row" style="margin-top:12px"><button class="btn sm" id="st-add">Add executable…</button></div>
+          <p class="muted" style="font-size:12px;margin-top:10px">Protected and anti-cheat executables cannot be added.</p>
+        </div>
+        <div class="card">
+          <div class="label" style="margin-bottom:10px">Safety guarantees</div>
+          <ul class="muted" style="margin:0;padding-left:18px;line-height:1.9">
+            <li>No DLL injection, no render hooks.</li>
+            <li>No reading or writing emulator memory or files.</li>
+            <li>Anti-cheat and protected processes are never touched.</li>
+            <li>Every system setting change is backed up to backup.json and fully undoable.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="label" style="margin-bottom:10px">PresentMon &amp; data</div>
+          <div class="kv">
+            <div>PresentMon</div><div id="st-pm">—</div>
+            <div>Data folder</div><div class="mono" style="font-size:12px" id="st-data">%APPDATA%\RenderSmooth</div>
+            <div>Version</div><div id="st-ver">—</div>
+          </div>
+          <div class="row" style="margin-top:12px"><button class="btn danger sm" id="st-undo">Undo all fixes</button></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span class="status-line" id="foot-status">Ready.</span>
+    <span>SAFE BY DESIGN · No DLL injection · No render hooks · No emulator memory/file edits · Anti-cheat protected · All fixes reversible &nbsp;·&nbsp; <a id="tg">Alpha N · @Alpha0NemesiSS</a></span>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
