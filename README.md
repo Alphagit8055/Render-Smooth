@@ -33,6 +33,20 @@ You don't need to know anything about programming. Follow these steps.
 
 ---
 
+## 💬 Community and files
+
+[![Telegram channel](https://img.shields.io/badge/Telegram-Channel-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/alphantechlabs)
+[![Telegram chat](https://img.shields.io/badge/Telegram-Discussion%20Chat-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/alphantechlabschat)
+[![Telegram DM](https://img.shields.io/badge/Telegram-DM%20for%20Help-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/Alpha0NemesiSS)
+[![Telegram files](https://img.shields.io/badge/Telegram-Get%20All%20Files-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/alphantechlabsfiles)
+
+- 📢 **Channel:** [@alphantechlabs](https://t.me/alphantechlabs): news and updates.
+- 💬 **Discussion chat:** [@alphantechlabschat](https://t.me/alphantechlabschat): questions, tips and feedback.
+- 🆘 **Help or private questions:** DM [@Alpha0NemesiSS](https://t.me/Alpha0NemesiSS).
+- 📁 **All files:** [@alphantechlabsfiles](https://t.me/alphantechlabsfiles): downloads and extra files.
+
+---
+
 ## ✨ Key features
 
 - 🔍 **Diagnose:** checks Windows version, GPU, Hyper-V, the power plan and your emulator installs, then gives a Render Health score.
