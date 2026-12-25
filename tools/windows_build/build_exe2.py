@@ -8,7 +8,7 @@ import pefile
 from PyInstaller.archive.readers import CArchiveReader
 from PyInstaller.archive.writers import CArchiveWriter
 
-REPO = pathlib.Path("/home/user/Render-Smooth")
+REPO = pathlib.Path(__file__).resolve().parents[2]
 REF_EXE = REPO / "dist" / "GameLoopRenderSmoother-Final.exe"
 REF_DIR = pathlib.Path("/tmp/ref_exe")
 PYI_BOOT = pathlib.Path("/tmp/pyi_win/extracted/PyInstaller/bootloader/Windows-64bit-intel/runw.exe")
