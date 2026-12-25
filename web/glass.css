@@ -1,0 +1,51 @@
+/* Window glass (linked after app.css). Active only while <html class="win-glass"> is set, which app.js
+   sets after the native window confirms its backdrop. Off = the stylesheet has no effect: the solid look.
+   body.solid reverts every surface to the opaque theme values. Home is never glass (sharp, opaque video). */
+
+/* 1. Transparent page: the OS backdrop shows through; body gets a faint tint, never an opaque colour. */
+html.win-glass, html.win-glass body { background: transparent !important; }
+html.win-glass body::before { content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  background: rgba(8, 5, 12, .16); }
+
+/* 2. Full-bleed media stays, dimmed to .34 so the desktop blur reads through. The bottom black dim
+   stays as the gradual gradient (.hero-fade), never a solid lower block. */
+html.win-glass body:not([data-page="home"]) .hero-bg { display: block; }
+html.win-glass body:not([data-page="home"]) .hero-media { opacity: .34; filter: none; transform: none; }
+html.win-glass body:not([data-page="home"]) #hero-video { display: none; }
+html.win-glass body:not([data-page="home"]) .hero-fade { display: block; }
+
+/* 3. Surfaces: translucent with a light edge, an inset top highlight and a soft shadow. */
+html.win-glass .topbar, html.win-glass .card, html.win-glass .list, html.win-glass .log,
+html.win-glass .pills span, html.win-glass .theme-chip, html.win-glass input.text, html.win-glass select.text,
+html.win-glass footer {
+  background: rgba(23, 16, 40, .5) !important;
+  border: 1px solid rgba(255, 255, 255, .12) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 10px 30px rgba(0, 0, 0, .25);
+}
+
+/* 4. Inner depth: blur only on panels, cards and the log list (never on a full-viewport layer). */
+html.win-glass .card, html.win-glass .list, html.win-glass .log {
+  -webkit-backdrop-filter: blur(18px) saturate(1.35); backdrop-filter: blur(18px) saturate(1.35); }
+
+/* Without backdrop-filter, the surfaces are more opaque so text stays readable. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  html.win-glass .topbar, html.win-glass .card, html.win-glass .list, html.win-glass .log,
+  html.win-glass .pills span, html.win-glass .theme-chip, html.win-glass input.text, html.win-glass select.text,
+  html.win-glass footer { background: rgba(23, 16, 40, .82) !important; }
+}
+
+/* 5. Text over glass: subtle shadows on the hero and headings. */
+html.win-glass .hero h2, html.win-glass h1, html.win-glass .section-title {
+  text-shadow: 0 2px 14px rgba(0, 0, 0, .55); }
+
+/* 6. body.solid: every surface back to the opaque theme values (no Python change needed). */
+html.win-glass body.solid { background: var(--surface) !important; }
+html.win-glass body.solid::before { display: none; }
+html.win-glass body.solid .topbar { background: rgba(23, 16, 40, .82) !important; border-color: var(--outline-variant) !important; box-shadow: 0 10px 30px rgba(0, 0, 0, .35) !important; }
+html.win-glass body.solid .card, html.win-glass body.solid .list, html.win-glass body.solid .log,
+html.win-glass body.solid .pills span, html.win-glass body.solid .theme-chip, html.win-glass body.solid input.text,
+html.win-glass body.solid select.text, html.win-glass body.solid footer {
+  background: var(--surface-container) !important; border-color: var(--outline-variant) !important;
+  box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+html.win-glass body.solid .log { background: var(--surface-low) !important; }
+html.win-glass body.solid .hero h2, html.win-glass body.solid h1 { text-shadow: none; }

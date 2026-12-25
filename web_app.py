@@ -25,6 +25,7 @@ from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 
 import rs_core as core
+from glass import (GLASS_DEFAULT_ALPHA, GLASS_DEFAULT_MODE, GLASS_DEFAULT_TINT, GLASS_MODES, WindowGlass, glass_build, glass_resolve)
 
 
 
@@ -109,10 +110,14 @@ class Api:
         except (TypeError, ValueError):
             self.theme_dim = core.DEFAULT_THEME_DIM
         self.glass_on = bool(self.cfg.get("glass_on", True))
+        self.glass_mode = self.cfg.get("glass_mode", GLASS_DEFAULT_MODE)
+        if self.glass_mode not in GLASS_MODES:
+            self.glass_mode = GLASS_DEFAULT_MODE
         try:
-            self.glass_px = max(0, min(30, int(self.cfg.get("glass_px", core.DEFAULT_GLASS_PX))))
+            self.glass_alpha = max(0.0, min(1.0, float(self.cfg.get("glass_alpha", GLASS_DEFAULT_ALPHA))))
         except (TypeError, ValueError):
-            self.glass_px = core.DEFAULT_GLASS_PX
+            self.glass_alpha = GLASS_DEFAULT_ALPHA
+        self._glass_logged = None
         self.last_cache_note = self.cfg.get("last_cache_clear", "")
         self.pm_path, self.pm_is_bundled = core.find_presentmon(self.cfg.get("presentmon_path", ""))
 
@@ -133,7 +138,8 @@ class Api:
             "theme_id": self.theme_id,
             "theme_dim": round(self.theme_dim, 2),
             "glass_on": bool(self.glass_on),
-            "glass_px": int(self.glass_px),
+            "glass_mode": self.glass_mode,
+            "glass_alpha": round(self.glass_alpha, 2),
         })
 
     def _targets(self):
@@ -158,7 +164,7 @@ class Api:
             "app": core.APP, "version": core.VERSION, "dev": core.DEV, "handle": core.HANDLE_TAG,
             "is_win": core.IS_WIN, "is_admin": core.is_admin() if core.IS_WIN else False,
             "themes": themes, "theme_id": self.theme_id, "theme_dim": self.theme_dim,
-            "glass_on": bool(self.glass_on), "glass_px": int(self.glass_px),
+            "glass_on": bool(self.glass_on), "glass_mode": self.glass_mode, "glass_alpha": round(self.glass_alpha, 2),
             "profiles": list(core.PROFILES),
             "settings": {
                 "profiles": self.cfg.get("profiles", list(core.PROFILES)),
@@ -332,11 +338,12 @@ class Api:
         self._save()
         return {"ok": True}
 
-    def set_window_glass(self, mode):
-        """Window-level Windows backdrop (Acrylic) on every page except Home. Native, Windows 11 only."""
+    def set_window_glass(self, on):
+        """Page-level switch from the UI: glass on pages other than Home. Applies on the UI thread."""
         if _GLASS_POST is None:
             return {"ok": False}
-        _GLASS_POST(1 if mode else 0)
+        _GLASS_REQ.update({"mode": self.glass_mode, "alpha": self.glass_alpha})
+        _GLASS_POST(bool(on) and self.glass_on)
         return {"ok": True}
 
     def set_theme(self, theme_id, dim):
@@ -349,14 +356,26 @@ class Api:
         self._save()
         return {"theme_id": self.theme_id, "theme_dim": self.theme_dim}
 
-    def set_glass(self, on, px):
+    def set_glass(self, on, mode="auto", alpha=0.62):
+        """Settings: glass on/off, mode (auto, mica, acrylic-system, acrylic, blur, off), tint alpha 0..1."""
         self.glass_on = bool(on)
+        self.glass_mode = mode if mode in GLASS_MODES else GLASS_DEFAULT_MODE
         try:
-            self.glass_px = max(0, min(30, int(px)))
+            self.glass_alpha = max(0.0, min(1.0, float(alpha)))
         except (TypeError, ValueError):
             pass
         self._save()
-        return {"glass_on": self.glass_on, "glass_px": self.glass_px}
+        build = glass_build()
+        resolved = glass_resolve(self.glass_mode, build) if self.glass_on else "off"
+        key = (resolved, self.glass_mode, round(self.glass_alpha, 2))
+        if key != self._glass_logged:
+            self._glass_logged = key
+            self._log(f"Window glass: {resolved} (setting {self.glass_mode}, tint {self.glass_alpha:.2f}, "
+                      f"Windows build {build})")
+        _GLASS_REQ.update({"mode": self.glass_mode, "alpha": self.glass_alpha})
+        if _GLASS_POST is not None:
+            _GLASS_POST(self.glass_on)
+        return {"glass_on": self.glass_on, "mode": resolved, "build": build}
 
     # ---- live boost
     def set_boost(self, on, profiles=None, boost=True, lower=False, extra=""):
@@ -542,7 +561,8 @@ _WV2_WM_SETICON = 0x0080
 _WV2_WS_OVERLAPPEDWINDOW = 0x00CF0000
 _WV2_WINDOW_SIZE = (1280, 860)
 _WM_APP_GLASS = 0x8000 + 7
-_GLASS_POST = None  # set by _host_webview2: post a glass mode (0 = opaque Home, 1 = Windows backdrop)
+_GLASS_POST = None  # set by _host_webview2: post on/off to the UI thread (off = opaque Home)
+_GLASS_REQ = {}     # mode and tint for the UI thread, written by Api before posting
 
 
 def _ftype(ctypes_mod):
@@ -741,41 +761,34 @@ def _host_webview2(url, user_data_dir, title, icon_path):
     class _MARGINS(ctypes.Structure):
         _fields_ = [("l", ctypes.c_int), ("r", ctypes.c_int), ("t", ctypes.c_int), ("b", ctypes.c_int)]
 
-    def apply_glass(mode):
-        """Runs on the UI thread. mode 1: transparent WebView2 + Windows Acrylic backdrop on the window.
-        mode 0: opaque page colour, no backdrop (Home, and any fallback). Failures fall back to opaque."""
+    def apply_glass(on):
+        """UI thread only. on: Windows backdrop + transparent WebView2 (pages other than Home).
+        off: no backdrop, opaque page colour (Home). Every failure is logged and leaves the page opaque."""
         ctrl = state.get("ctrl")
         if not ctrl:
             return
-        want_glass = bool(mode)
-        ok = False
         try:
-            dwm = ctypes.WinDLL("dwmapi")
-            dwm.DwmExtendFrameIntoClientArea.argtypes = [wt.HWND, ctypes.c_void_p]
-            dwm.DwmExtendFrameIntoClientArea.restype = ctypes.c_long
-            dwm.DwmSetWindowAttribute.argtypes = [wt.HWND, wt.DWORD, ctypes.c_void_p, wt.DWORD]
-            dwm.DwmSetWindowAttribute.restype = ctypes.c_long
-            if want_glass and not state.get("extended"):
-                m = _MARGINS(-1, -1, -1, -1)  # extend the frame into the whole client area
-                dwm.DwmExtendFrameIntoClientArea(state["hwnd"], ctypes.byref(m))
-                state["extended"] = True
-            v = ctypes.c_int(3 if want_glass else 1)  # DWMWA_SYSTEMBACKDROP_TYPE: 3 Acrylic, 1 none
-            hr_bd = dwm.DwmSetWindowAttribute(state["hwnd"], 38, ctypes.byref(v), ctypes.sizeof(v))
-            ok = want_glass and hr_bd == 0
-            if want_glass and hr_bd != 0:
-                _wv2_log(f"window backdrop not supported here (HRESULT {hr_text(hr_bd)}); keeping the opaque page")
-        except OSError:
-            ok = False
-        if state.get("ctrl2") is None:
-            out2 = ctypes.c_void_p()
-            hr_qi = _com_call(ctrl, 0, HRESULT, [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)],
-                              ctypes.addressof(ctrl2_iid), ctypes.byref(out2))  # QueryInterface
-            state["ctrl2"] = out2.value if hr_qi >= 0 and out2.value else 0
-        if state.get("ctrl2"):
-            # COREWEBVIEW2_COLOR {A,R,G,B} packed little-endian: transparent or the page colour 0B0714
-            colour = 0x00000000 if ok else 0xFF0B0714
-            _com_call(state["ctrl2"], 27, HRESULT, [ctypes.c_uint32], colour)  # put_DefaultBackgroundColor
-        state["glass"] = ok
+            g = state.get("glass_obj")
+            if g is None:
+                g = WindowGlass(state["hwnd"], ctrl)
+                state["glass_obj"] = g
+            req = dict(_GLASS_REQ)
+            g.set_tint(GLASS_DEFAULT_TINT, req.get("alpha", GLASS_DEFAULT_ALPHA))
+            if on:
+                resolved = g.apply(req.get("mode", GLASS_DEFAULT_MODE))
+                hr_web = g.set_web_transparent(resolved != "off")
+            else:
+                resolved = g.disable()
+                hr_web = g.set_web_transparent(False)
+            state["glass_resolved"] = resolved
+            _wv2_log(f"window glass: on={on} resolved={resolved} build={g.build} web_bg={hr_text(hr_web)} "
+                     f"calls={g.last}")
+        except Exception:
+            _wv2_log("window glass failed; page stays opaque:\n" + traceback.format_exc())
+            try:
+                state["glass_obj"].set_web_transparent(False)
+            except Exception:
+                pass
 
     def on_controller(hr, ctrl):
         _wv2_log(f"controller callback: hr={hr_text(hr)} ctrl={ctrl}")
@@ -784,7 +797,7 @@ def _host_webview2(url, user_data_dir, title, icon_path):
         # The pointer is only valid during this call; keep our own reference (IUnknown::AddRef).
         _com_call(ctrl, 1, ctypes.c_ulong, [])
         state["ctrl"] = ctrl
-        apply_glass(0)
+        apply_glass(False)
         out = ctypes.c_void_p()
         _com_call(ctrl, 25, HRESULT, [ctypes.POINTER(ctypes.c_void_p)], ctypes.byref(out))
         state["webview"] = out.value
@@ -871,7 +884,7 @@ def _host_webview2(url, user_data_dir, title, icon_path):
             resize()
             return 0
         if msg == _WM_APP_GLASS:
-            apply_glass(wp)
+            apply_glass(bool(wp))
             return 0
         if msg == _WV2_WM_CLOSE:
             user32.DestroyWindow(hwnd)

@@ -6,6 +6,7 @@
   <title>Render Smooth 3.0</title>
   <link rel="icon" href="/assets/logo.ico">
   <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="glass.css">
 </head>
 <body data-page="home">
   <div class="hero-bg" id="hero-bg" aria-hidden="true">
@@ -202,10 +203,20 @@
             <label class="check"><input type="checkbox" id="st-auto"><span class="txt"><b>Auto-start Live Boost</b><span>When a selected emulator is running.</span></span></label>
             <label class="check"><input type="checkbox" id="st-boost"><span class="txt"><b>Raise engine priority</b><span>Used by Live Boost.</span></span></label>
             <label class="check"><input type="checkbox" id="st-lower"><span class="txt"><b>Lower noisy background apps</b><span>Used by Live Boost.</span></span></label>
-            <label class="check"><input type="checkbox" id="st-glass"><span class="txt"><b>UI glass blur</b><span>Frosted window background on every page except Home.</span></span></label>
+            <label class="check"><input type="checkbox" id="st-glass"><span class="txt"><b>Window glass</b><span>Windows backdrop on every page except Home.</span></span></label>
           </div>
-          <div style="margin-top:14px"><div class="label" style="margin-bottom:6px">Glass blur intensity <span id="st-glass-val" class="mono">14px</span></div>
-            <input class="slider" type="range" min="0" max="30" id="st-glass-px"></div>
+          <div style="margin-top:14px"><div class="label" style="margin-bottom:6px">Glass mode</div>
+            <select class="text" id="st-glass-mode">
+              <option value="auto">Auto (best for this Windows)</option>
+              <option value="acrylic-system">Acrylic (Windows 11 22H2+)</option>
+              <option value="mica">Mica (Windows 11)</option>
+              <option value="acrylic">Acrylic (Windows 10 1803+)</option>
+              <option value="blur">Blur (older Windows)</option>
+              <option value="off">Off (solid)</option>
+            </select>
+            <div class="muted" id="st-glass-status" style="font-size:12px;margin-top:6px">Resolved: —</div></div>
+          <div style="margin-top:14px"><div class="label" style="margin-bottom:6px">Tint strength <span id="st-glass-val" class="mono">62%</span></div>
+            <input class="slider" type="range" min="0" max="100" id="st-glass-alpha"></div>
           <div style="margin-top:14px"><div class="label" style="margin-bottom:6px">Extra process names (comma separated)</div>
             <input class="text" id="st-extra" placeholder="e.g. myemulator.exe"></div>
           <div class="row" style="margin-top:12px"><button class="btn primary sm" id="st-save">Save preferences</button><span class="muted" id="st-msg"></span></div>
