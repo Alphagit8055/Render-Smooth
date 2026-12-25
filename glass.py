@@ -92,6 +92,15 @@ def _com_call(ptr, index, restype, argtypes, *args):
     return proto(vtbl[index])(ptr, *args)
 
 
+def _webview_colour(transparent):
+    """COREWEBVIEW2_COLOR is {BYTE A, R, G, B} in memory. As a little-endian uint32 that is A | R<<8 | G<<16 | B<<24.
+    (The GradientColor of the accent policy is a different layout: AABBGGRR, see _argb.)"""
+    if transparent:
+        return 0x00000000
+    a, r, g, b = 0xFF, 0x0B, 0x07, 0x14  # opaque page colour #0B0714
+    return a | (r << 8) | (g << 16) | (b << 24)
+
+
 def _argb(alpha, tint):
     """GradientColor is AABBGGRR."""
     a = max(0, min(255, int(round(float(alpha) * 255))))
@@ -213,7 +222,7 @@ class WindowGlass:
             if hr < 0 or not out.value:
                 return hr
             self._ctrl2 = out.value
-        colour = 0x00000000 if transparent else 0xFF0B0714  # COREWEBVIEW2_COLOR {A,R,G,B} packed
+        colour = _webview_colour(transparent)
         hr = _com_call(self._ctrl2, _CTRL2_PUT_DEFAULT_BACKGROUND_COLOR, ctypes.c_long, [ctypes.c_uint32], colour)
         self.last["web_bg"] = hr
         return hr
