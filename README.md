@@ -88,6 +88,29 @@ Every change is an ordinary Windows setting. The original value is saved first, 
 
 ---
 
+## 🖼 Screenshots
+
+<table>
+  <tr>
+    <td><a href="docs/screenshots/ui-home.png"><img src="docs/screenshots/ui-home.png" alt="Home page"></a><br><sub><b>Home</b></sub></td>
+    <td><a href="docs/screenshots/ui-diagnose.png"><img src="docs/screenshots/ui-diagnose.png" alt="Diagnose page"></a><br><sub><b>Diagnose</b>: Render Health score and checks</sub></td>
+  </tr>
+  <tr>
+    <td><a href="docs/screenshots/ui-fps-frame-time.png"><img src="docs/screenshots/ui-fps-frame-time.png" alt="FPS and Frame Time page"></a><br><sub><b>FPS &amp; Frame Time</b>: live PresentMon telemetry</sub></td>
+    <td><a href="docs/screenshots/ui-fixes.png"><img src="docs/screenshots/ui-fixes.png" alt="Fixes page"></a><br><sub><b>Fixes</b>: reversible, with real applied status</sub></td>
+  </tr>
+  <tr>
+    <td><a href="docs/screenshots/ui-live-boost.png"><img src="docs/screenshots/ui-live-boost.png" alt="Live Boost page"></a><br><sub><b>Live Boost</b>: engine priority and monitoring</sub></td>
+    <td><a href="docs/screenshots/ui-activity-log.png"><img src="docs/screenshots/ui-activity-log.png" alt="Activity Log page"></a><br><sub><b>Activity Log</b>: every change, recorded</sub></td>
+  </tr>
+  <tr>
+    <td><a href="docs/screenshots/ui-themes.png"><img src="docs/screenshots/ui-themes.png" alt="Themes page"></a><br><sub><b>Themes</b>: nine home-page themes</sub></td>
+    <td><a href="docs/screenshots/ui-settings.png"><img src="docs/screenshots/ui-settings.png" alt="Settings page"></a><br><sub><b>Settings</b>: preferences, window glass and custom executables</sub></td>
+  </tr>
+</table>
+
+---
+
 ## 🎯 Games you can run on the supported emulators
 
 Render Smooth tunes the emulator, not the game. These games run on the emulators above and benefit from the fixes:
