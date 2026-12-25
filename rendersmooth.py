@@ -1,8 +1,18 @@
 """
-Render Smooth  v3.0  (by Alpha N · @Alpha0NemesiSS)
+Render Smooth  3.0  (by Alpha N · @Alpha0NemesiSS)
 Windows desktop tool that diagnoses and fixes the settings that break GameLoop
 and MuMu Player rendering, runs a reversible Live Boost while you play, and
-includes a PresentMon-based live FPS and frame-time telemetry panel.
+ships Intel PresentMon bundled directly inside the executable for live FPS and
+frame-time telemetry out of the box.
+
+Pages (Render Smooth 3.0 dark violet UI):
+  - Home (Homepage overview + interactive quick controls with live working status)
+  - Diagnose (Windows, GPU, Hyper-V, power plan & GameLoop/MuMu checks + quick fixes)
+  - FPS & Frame Time (built-in PresentMon 2.3.1 ETW telemetry + live graphs + CSV export)
+  - Fixes (working interactive checkboxes + real-time Windows applied/working status)
+  - Live Boost (emulator engine priority & EcoQoS boost + live status + CPU graph)
+  - Activity Log (color-coded live event stream, copy/save/clear)
+  - Settings (auto-start toggles, backup folder, undo all fixes, safety reference)
 
 Supported emulators:
   - GameLoop (Tencent)
@@ -18,7 +28,8 @@ Hard safety rules (enforced throughout):
     %APPDATA%\\RenderSmooth\\backup.json, and fully undoable.
 
 Requires: Windows 10/11, Python 3.9+, psutil   (pip install psutil)
-Run as administrator for the hypervisor, power-plan, and PresentMon ETW features.
+PresentMon 2.3.1 x64 is bundled inside RenderSmooth.exe (no separate download).
+Run as administrator for the hypervisor fix and PresentMon ETW capture.
 Logo & Banner: loaded automatically from assets/logo.png, assets/logo.ico,
 and assets/header banner.png (plus pre-sized variants if present).
 """
@@ -28,6 +39,7 @@ import atexit
 import csv
 import ctypes
 import datetime
+import hashlib
 import json
 import math
 import os
@@ -40,10 +52,8 @@ import subprocess
 import sys
 import threading
 import time
-import urllib.error
 import urllib.request
 import webbrowser
-import zipfile
 from collections import deque
 from ctypes import wintypes
 from pathlib import Path
@@ -69,45 +79,98 @@ DEV = "Alpha N"
 HANDLE_TAG = "@Alpha0NemesiSS"
 TELEGRAM_URL = "https://t.me/Alpha0NemesiSS"
 PRESENTMON_URL = "https://github.com/GameTechDev/PresentMon/releases/latest"
-PRESENTMON_API = "https://api.github.com/repos/GameTechDev/PresentMon/releases/latest"
 
-APPDATA = Path(os.environ.get("APPDATA", str(Path.home())))
+BUNDLED_PM_VERSION = "2.3.1"
+BUNDLED_PM_SHA256 = "364e5d98d4d134bd54dd25c22ed2ca2f4883f8bc3ed6502bee0c151e3436d30c"
+BUNDLED_PM_SIZE = 421312
+
+APPDATA = Path(os.environ.get("APPDATA", str(Path.home()) if IS_WIN else str(Path.home() / ".config")))
 DATA_DIR = APPDATA / "RenderSmooth"
 BACKUP = DATA_DIR / "backup.json"
 CONFIG = DATA_DIR / "config.json"
+BIN_DIR = DATA_DIR / "bin"
 TOOLS_DIR = DATA_DIR / "tools"
 OLD_BACKUP = APPDATA / "GLRenderSmoother" / "backup.json"  # legacy migration path
 HIGH_PERF_GUID = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c"
 
-# --------------------------------------------------------------------------- visual theme
-BG_DEEP     = "#08050e"
-BG_BAR      = "#0c0715"
-BG_CARD     = "#110b1c"
-BG_ELEVATED = "#191129"
-BG_INPUT    = "#0d0816"
-BG_HOVER    = "#221536"
-BG_ACTIVE   = "#2d1947"
-BORDER      = "#2c1e40"
-BORDER_HI   = "#7c3aed"
-ACCENT      = "#a855f7"
-ACCENT_HI   = "#c084fc"
-ACCENT_SOFT = "#e9d5ff"
-ACCENT_CYAN = "#38bdf8"
-ACCENT_PINK = "#e879f9"
-TEXT_MAIN   = "#f5f0ff"
-TEXT_DIM    = "#a99ec0"
-TEXT_MUTED  = "#736688"
-COL_OK      = "#34d399"
-COL_INFO    = "#a78bfa"
-COL_WARN    = "#fbbf24"
-COL_BAD     = "#fb7185"
-GRAPH_GRID  = "#1e1430"
+# --------------------------------------------------------------------------- Render Smooth 3.0 Theme
+# Faithfully matches Render Smooth 3.0 design tokens:
+# surface #0B0714 · surface-container-low #110B1E · surface-container #171028
+# surface-container-high #211836 · outline #352952 · outline-variant #241B38
+# primary #7C3AED · primary-glow #A855F7 · accent-lavender #C084FC
+# secondary #0F766E · on-secondary-container #5EEAD4 · info #38BDF8
+# success #34D399 / #064E3B / #6EE7B7 · warning #FBBF24 / #451A03 / #FCD34D
+# error #FB7185 / #4C0519 / #FDA4AF · magenta #E879F9
+SURFACE                 = "#0B0714"
+ON_SURFACE              = "#F5EEFB"
+ON_SURFACE_VARIANT      = "#A89EC0"
+SURFACE_CONTAINER_LOW   = "#110B1E"
+SURFACE_CONTAINER       = "#171028"
+SURFACE_CONTAINER_HIGH  = "#211836"
+OUTLINE                 = "#352952"
+OUTLINE_VARIANT         = "#241B38"
+PRIMARY                 = "#7C3AED"
+ON_PRIMARY              = "#FFFFFF"
+PRIMARY_CONTAINER       = "#2E1065"
+ON_PRIMARY_CONTAINER    = "#E9DDFF"
+PRIMARY_GLOW            = "#A855F7"
+ACCENT_LAVENDER         = "#C084FC"
+SECONDARY               = "#0F766E"
+ON_SECONDARY            = "#FFFFFF"
+SECONDARY_CONTAINER     = "#042F2E"
+ON_SECONDARY_CONTAINER  = "#5EEAD4"
+INFO                    = "#38BDF8"
+INFO_CONTAINER          = "#0C2C42"
+SUCCESS                 = "#34D399"
+SUCCESS_CONTAINER       = "#064E3B"
+ON_SUCCESS_CONTAINER    = "#6EE7B7"
+WARNING                 = "#FBBF24"
+WARNING_CONTAINER       = "#451A03"
+ON_WARNING_CONTAINER    = "#FCD34D"
+ERROR                   = "#FB7185"
+ERROR_CONTAINER         = "#4C0519"
+ON_ERROR_CONTAINER      = "#FDA4AF"
+MAGENTA                 = "#E879F9"
+GRAPH_GRID              = "#1C1330"
+
+# Semantic aliases
+BG_DEEP     = SURFACE
+BG_BAR      = SURFACE_CONTAINER_LOW
+BG_CARD     = SURFACE_CONTAINER
+BG_ELEVATED = SURFACE_CONTAINER_HIGH
+BG_INPUT    = "#0E091A"
+BG_HOVER    = "#291D42"
+BG_ACTIVE   = PRIMARY_CONTAINER
+BORDER      = OUTLINE_VARIANT
+BORDER_HI   = OUTLINE
+TEXT_MAIN   = ON_SURFACE
+TEXT_DIM    = ON_SURFACE_VARIANT
+TEXT_MUTED  = "#7E7296"
+ACCENT      = PRIMARY
+ACCENT_HI   = PRIMARY_GLOW
+ACCENT_SOFT = ACCENT_LAVENDER
+ACCENT_CYAN = INFO
+ACCENT_PINK = MAGENTA
+COL_OK      = SUCCESS
+COL_INFO    = INFO
+COL_WARN    = WARNING
+COL_BAD     = ERROR
 
 SEV_COLORS = {
-    "OK": COL_OK,
-    "INFO": COL_INFO,
-    "WARN": COL_WARN,
-    "BAD": COL_BAD,
+    "OK": SUCCESS,
+    "INFO": INFO,
+    "WARN": WARNING,
+    "BAD": ERROR,
+}
+
+TONE_STYLES = {
+    "ok":     (SUCCESS_CONTAINER, ON_SUCCESS_CONTAINER, "#0F766E"),
+    "info":   (INFO_CONTAINER, INFO, "#1E4E6E"),
+    "violet": (PRIMARY_CONTAINER, ON_PRIMARY_CONTAINER, PRIMARY),
+    "teal":   (SECONDARY_CONTAINER, ON_SECONDARY_CONTAINER, SECONDARY),
+    "warn":   (WARNING_CONTAINER, ON_WARNING_CONTAINER, "#854D0E"),
+    "err":    (ERROR_CONTAINER, ON_ERROR_CONTAINER, "#9F1239"),
+    "muted":  (SURFACE_CONTAINER_HIGH, ON_SURFACE_VARIANT, OUTLINE),
 }
 
 
@@ -128,7 +191,7 @@ PROFILES = {
         "engine_rx": [re.compile(r"^aow_exe\w*\.exe$")],
         "ui_rx": [re.compile(r"^(gameloop|gameloader|appmarket|txgameassistant)[\w\-]*\.exe$")],
         "fix_ui": True,
-        "dir_globs": ["TxGameAssistant", "Tencent/TxGameAssistant", "GameLoop"],
+        "dir_globs": ["TxGameAssistant", "Tencent/TxGameAssistant", "GameLoop", "Program Files/TxGameAssistant"],
         "uninstall_kw": ("gameloop", "tencent gaming buddy"),
     },
     "MuMu Player": {
@@ -163,7 +226,7 @@ PROFILES = {
 PROTECTED_HINTS = (
     "tersafe", "tesafe", "tessafe", "tensafe", "tprt", "tenprotect", "anticheat", "aceservice", "ace-", "tgpa",
     "msmpeng", "defender", "easyanticheat", "eac_", "battleye", "beservice",
-    "vgc", "vgtray", "vanguard", "faceit", "nprotect", "npgg", "xigncode", "punkbuster",
+    "vgc", "vgtray", "vanguard", "faceit", "nprotect", "npgg", "sguard", "gamemon", "xigncode", "punkbuster",
     "fairfight", "xhunter", "mhyprot", "ricochet",
 )
 PROTECTED = {
@@ -210,16 +273,22 @@ def asset(name):
     candidates = []
     meipass = getattr(sys, "_MEIPASS", None)
     if meipass:
+        candidates.append(Path(meipass) / name)
         candidates.append(Path(meipass) / "assets" / name)
     src_dir = Path(__file__).resolve().parent
     candidates.append(src_dir / "assets" / name)
+    candidates.append(src_dir / name)
     candidates.append(src_dir.parent / "assets" / name)
     if getattr(sys, "frozen", False):
+        candidates.append(Path(sys.executable).resolve().parent / name)
         candidates.append(Path(sys.executable).resolve().parent / "assets" / name)
     candidates.append(Path.cwd() / "assets" / name)
     for p in candidates:
-        if p.exists():
-            return p
+        try:
+            if p.is_file():
+                return p
+        except OSError:
+            pass
     return candidates[0]
 
 
@@ -228,6 +297,7 @@ def run(cmd, timeout=25):
     try:
         p = subprocess.run(
             cmd,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=timeout,
@@ -291,7 +361,6 @@ def apply_dark_titlebar(root):
         ]
         dwmapi.DwmSetWindowAttribute.restype = ctypes.c_long
         val = ctypes.c_int(1)
-        # 20 = DWMWA_USE_IMMERSIVE_DARK_MODE (Win10 20H1+ & Win11); 19 on older Win10
         for attr in (20, 19):
             if dwmapi.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(val), ctypes.sizeof(val)) == 0:
                 break
@@ -354,8 +423,7 @@ def save_backup(d):
 
 
 def backup_keys_present():
-    b = load_backup()
-    return set(b.keys())
+    return set(load_backup().keys())
 
 
 def load_config():
@@ -394,9 +462,16 @@ def find_emulators():
             except Exception:
                 pass
     if IS_WIN:
-        bases = {os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)")}
+        bases = {
+            os.environ.get("ProgramFiles"),
+            os.environ.get("ProgramFiles(x86)"),
+            os.environ.get("ProgramData"),
+            os.environ.get("LOCALAPPDATA"),
+            os.environ.get("APPDATA"),
+        }
         bases |= {f"{c}:\\" for c in "CDEFG"}
         bases |= {f"{c}:\\Program Files" for c in "CDEFG"}
+        bases |= {f"{c}:\\Program Files (x86)" for c in "CDEFG"}
         for prof, d in PROFILES.items():
             for b in filter(None, bases):
                 for pat in d["dir_globs"]:
@@ -447,39 +522,110 @@ def mumu_core_label(exes):
     return "unknown MuMu build (add its process name under Live Boost > Extra process names)"
 
 
-# --------------------------------------------------------------------------- PresentMon discovery & download
-def find_presentmon(custom_path=""):
-    """Locate Intel PresentMon executable (read-only ETW capture tool)."""
+# --------------------------------------------------------------------------- Bundled PresentMon discovery
+def _is_valid_pe_exe(p):
+    try:
+        if not p or not p.is_file():
+            return False
+        data = p.read_bytes()
+        return len(data) >= 100000 and data[:2] == b"MZ"
+    except OSError:
+        return False
+
+
+def _sha256_file(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest().lower()
+
+
+def locate_bundled_presentmon():
+    """Locate the Intel PresentMon.exe binary shipped directly inside RenderSmooth.exe or assets/."""
     candidates = []
-    if custom_path:
-        candidates.append(Path(custom_path))
-    if TOOLS_DIR.is_dir():
-        preferred = [
-            TOOLS_DIR / "PresentMon.exe",
-            TOOLS_DIR / "PresentMon-x64.exe",
-            TOOLS_DIR / "PresentMon64.exe",
-        ]
-        for p in preferred:
-            if p.is_file():
-                return p
-        for p in sorted(TOOLS_DIR.glob("PresentMon*.exe")):
-            if p.is_file():
-                return p
-    for name in ("PresentMon.exe", "PresentMon-x64.exe", "PresentMon64.exe", "presentmon.exe"):
-        candidates.append(asset(name))
-        candidates.append(Path(__file__).resolve().parent / name)
-        if getattr(sys, "frozen", False):
-            candidates.append(Path(sys.executable).resolve().parent / name)
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidates.append(Path(meipass) / "PresentMon.exe")
+        candidates.append(Path(meipass) / "assets" / "PresentMon.exe")
+    src_dir = Path(__file__).resolve().parent
+    candidates.append(src_dir / "PresentMon.exe")
+    candidates.append(src_dir / "assets" / "PresentMon.exe")
+    candidates.append(src_dir.parent / "assets" / "PresentMon.exe")
+    if getattr(sys, "frozen", False):
+        exe_dir = Path(sys.executable).resolve().parent
+        candidates.append(exe_dir / "PresentMon.exe")
+        candidates.append(exe_dir / "assets" / "PresentMon.exe")
+    candidates.append(Path.cwd() / "assets" / "PresentMon.exe")
     for p in candidates:
-        try:
-            if p and p.is_file():
-                return p
-        except OSError:
-            pass
-    which = shutil.which("PresentMon.exe") or shutil.which("PresentMon")
-    if which:
-        return Path(which)
+        if _is_valid_pe_exe(p):
+            return p
     return None
+
+
+def ensure_bundled_presentmon():
+    """Extract the bundled PresentMon.exe into %APPDATA%\\RenderSmooth\\bin\\PresentMon.exe so it is always ready."""
+    bundled = locate_bundled_presentmon()
+    if not bundled:
+        return None
+    try:
+        # If already in our stable bin directory, return directly
+        BIN_DIR.mkdir(parents=True, exist_ok=True)
+        dest = BIN_DIR / "PresentMon.exe"
+        b_size = bundled.stat().st_size
+        need_copy = True
+        if _is_valid_pe_exe(dest) and dest.stat().st_size == b_size:
+            try:
+                if _sha256_file(dest) == _sha256_file(bundled):
+                    need_copy = False
+            except OSError:
+                need_copy = True
+        if need_copy:
+            tmp = BIN_DIR / f"PresentMon.{os.getpid()}.tmp"
+            shutil.copy2(str(bundled), str(tmp))
+            os.replace(str(tmp), str(dest))
+        return dest
+    except Exception:
+        return bundled
+
+
+def find_presentmon(custom_path=""):
+    """Locate Intel PresentMon executable — bundled inside RenderSmooth.exe first! Returns (path, is_bundled)."""
+    # 1. Bundled PresentMon inside exe / assets (always available out of the box!)
+    bundled_dest = ensure_bundled_presentmon()
+    if bundled_dest and _is_valid_pe_exe(bundled_dest):
+        # If user explicitly configured a DIFFERENT valid custom path, honor it unless it was our old path
+        if custom_path:
+            cp = Path(custom_path)
+            try:
+                if _is_valid_pe_exe(cp) and cp.resolve() != bundled_dest.resolve():
+                    # Still prefer bundled if custom_path doesn't exist; if user manually browsed another exe, use it
+                    if "render_smooth" not in cp.name.lower():
+                        return cp, False
+            except OSError:
+                pass
+        return bundled_dest, True
+
+    # 2. Fallback: custom path / TOOLS_DIR / PATH
+    if custom_path:
+        cp = Path(custom_path)
+        if _is_valid_pe_exe(cp):
+            return cp, False
+    if TOOLS_DIR.is_dir():
+        for p in (TOOLS_DIR / "PresentMon.exe", TOOLS_DIR / "PresentMon-x64.exe"):
+            if _is_valid_pe_exe(p):
+                return p, False
+        for p in sorted(TOOLS_DIR.glob("PresentMon*.exe")):
+            if _is_valid_pe_exe(p):
+                return p, False
+    for name in ("PresentMon.exe", "PresentMon-x64.exe", "PresentMon64.exe"):
+        p = asset(name)
+        if _is_valid_pe_exe(p):
+            return p, True
+    which = shutil.which("PresentMon.exe") or shutil.which("PresentMon")
+    if which and _is_valid_pe_exe(Path(which)):
+        return Path(which), False
+    return None, False
 
 
 def probe_presentmon_flags(exe_path):
@@ -488,113 +634,35 @@ def probe_presentmon_flags(exe_path):
         "output_stdout": True,
         "no_console_stats": True,
         "no_csv": False,
-        "session_name": False,
-        "stop_existing_session": False,
+        "v1_metrics": True,
+        "v2_metrics": True,
+        "session_name": True,
+        "stop_existing_session": True,
         "process_name": True,
         "process_id": True,
-        "exclude": False,
-        "version_hint": "",
+        "exclude": True,
+        "version_hint": f"Intel PresentMon {BUNDLED_PM_VERSION}",
     }
     rc, out = run([str(exe_path), "--help"], timeout=8)
     low = out.lower()
-    if "--output_stdout" in low:
-        caps["output_stdout"] = True
-    if "--no_console_stats" in low:
-        caps["no_console_stats"] = True
-    if "--no_csv" in low:
-        caps["no_csv"] = True
-    if "--session_name" in low:
-        caps["session_name"] = True
-    if "--stop_existing_session" in low:
-        caps["stop_existing_session"] = True
-    if "--process_name" in low:
-        caps["process_name"] = True
-    if "--process_id" in low:
-        caps["process_id"] = True
-    if "--exclude" in low:
-        caps["exclude"] = True
-    m = re.search(r"presentmon[^\n\r]{0,50}(\d+\.\d+(?:\.\d+)?)", out, re.I)
-    if m:
-        caps["version_hint"] = f"PresentMon {m.group(1)}"
+    if out:
+        caps["output_stdout"] = "--output_stdout" in low
+        caps["no_console_stats"] = "--no_console_stats" in low
+        caps["no_csv"] = "--no_csv" in low
+        caps["v1_metrics"] = "--v1_metrics" in low
+        caps["v2_metrics"] = "--v2_metrics" in low
+        caps["session_name"] = "--session_name" in low
+        caps["stop_existing_session"] = "--stop_existing_session" in low
+        caps["process_name"] = "--process_name" in low
+        caps["process_id"] = "--process_id" in low
+        caps["exclude"] = "--exclude" in low
+        m = re.search(r"presentmon[^\n\r]{0,50}(\d+\.\d+(?:\.\d+)?)", out, re.I)
+        if m:
+            caps["version_hint"] = f"Intel PresentMon {m.group(1)}"
     return caps
 
 
-def download_presentmon_worker(q):
-    """Download the official Intel PresentMon x64 binary into %APPDATA%\\RenderSmooth\\tools\\."""
-    def progress(pct, msg):
-        q.put(("pm_dl_progress", pct, msg))
-
-    try:
-        progress(5, "Checking official Intel PresentMon release on GitHub...")
-        req = urllib.request.Request(
-            PRESENTMON_API,
-            headers={"User-Agent": f"RenderSmooth/{VERSION}", "Accept": "application/vnd.github+json"},
-        )
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            info = json.loads(resp.read().decode("utf-8", errors="replace"))
-        tag = info.get("tag_name", "latest")
-        assets_list = info.get("assets", [])
-        exe_asset = None
-        zip_asset = None
-        for a in assets_list:
-            nm = (a.get("name") or "").lower()
-            if nm.endswith(".exe") and "x64" in nm:
-                exe_asset = a
-                break
-            if nm.endswith(".exe") and "presentmon" in nm and "arm64" not in nm and "x86" not in nm:
-                exe_asset = a
-            elif nm.endswith(".zip") and "presentmon" in nm and "symbol" not in nm and "x64" in nm:
-                zip_asset = a
-        chosen = exe_asset or zip_asset
-        if not chosen or not chosen.get("browser_download_url"):
-            q.put(("pm_dl_done", False, "Could not locate a Windows x64 PresentMon binary in the latest release."))
-            return
-
-        dl_url = chosen["browser_download_url"]
-        total_bytes = int(chosen.get("size") or 0)
-        size_mb = total_bytes / (1024 * 1024) if total_bytes else 0
-        progress(15, f"Downloading {chosen['name']} ({size_mb:.2f} MB)...")
-
-        dl_req = urllib.request.Request(dl_url, headers={"User-Agent": f"RenderSmooth/{VERSION}"})
-        buf = bytearray()
-        with urllib.request.urlopen(dl_req, timeout=45) as resp:
-            while True:
-                chunk = resp.read(65536)
-                if not chunk:
-                    break
-                buf.extend(chunk)
-                if total_bytes > 0:
-                    pct = 15 + int(75 * min(1.0, len(buf) / total_bytes))
-                    progress(pct, f"Downloading {chosen['name']} ({len(buf) / (1024 * 1024):.2f} / {size_mb:.2f} MB)...")
-
-        progress(93, "Validating and saving PresentMon.exe...")
-        TOOLS_DIR.mkdir(parents=True, exist_ok=True)
-        dest = TOOLS_DIR / "PresentMon.exe"
-        if chosen["name"].lower().endswith(".exe"):
-            if len(buf) < 50000 or bytes(buf[:2]) != b"MZ":
-                q.put(("pm_dl_done", False, "Downloaded file did not look like a valid Windows executable."))
-                return
-            dest.write_bytes(buf)
-        else:
-            import io
-            with zipfile.ZipFile(io.BytesIO(buf)) as zf:
-                member = next((m for m in zf.namelist() if m.lower().endswith("presentmon.exe")), None)
-                if not member:
-                    q.put(("pm_dl_done", False, "PresentMon.exe was not found inside downloaded archive."))
-                    return
-                data = zf.read(member)
-                if len(data) < 50000 or data[:2] != b"MZ":
-                    q.put(("pm_dl_done", False, "Extracted PresentMon binary failed validation."))
-                    return
-                dest.write_bytes(data)
-        progress(100, f"Installed official PresentMon {tag}")
-        q.put(("pm_dl_done", True, str(dest)))
-    except Exception as e:
-        q.put(("pm_dl_done", False, f"Download failed: {e}"))
-
-
 def _percentile(sorted_vals, pct):
-    """Return percentile value from a pre-sorted non-empty list."""
     if not sorted_vals:
         return 0.0
     if len(sorted_vals) == 1:
@@ -626,25 +694,19 @@ def compute_frame_metrics(ft_window, recent_timestamps, dropped_flags, present_m
     low1_fps = 1000.0 / p99_ms if p99_ms > 0.1 else 0.0
     low01_fps = 1000.0 / p999_ms if p999_ms > 0.1 else 0.0
 
-    # Instantaneous FPS from last 1.0s of received frame timestamps
     now = time.perf_counter()
     inst_cnt = sum(1 for t in recent_timestamps if now - t <= 1.0)
     fps_live = float(inst_cnt) if inst_cnt >= 3 else avg_fps
 
     stutter_thresh = max(33.33, med_ms * 1.75) if med_ms > 0 else 33.33
-    stutters = sum(
-        1 for ft, drp in zip(ft_window, dropped_flags)
-        if drp or ft > stutter_thresh
-    )
+    stutters = sum(1 for ft, drp in zip(ft_window, dropped_flags) if drp or ft > stutter_thresh)
     stutter_pct = (100.0 * stutters / n) if n else 0.0
 
-    # Smoothness score (0-100): rewards tight 1% low vs avg and low jitter/stutter rate
     consistency = min(1.0, (low1_fps / avg_fps)) if avg_fps > 1 else 0.0
     jitter_pen = min(30.0, (jitter_ms / max(1.0, avg_ms)) * 45.0)
     stutter_pen = min(35.0, stutter_pct * 4.5)
     smooth_score = int(round(max(0.0, min(100.0, consistency * 75.0 + 25.0 - jitter_pen - stutter_pen))))
 
-    # 10-bucket frame-time histogram (ms)
     edges = [6.0, 8.5, 11.5, 14.5, 17.5, 21.0, 26.0, 34.0, 50.0]
     labels = ["<6", "6-8", "8-11", "11-14", "14-17", "17-21", "21-26", "26-34", "34-50", "50+"]
     bins = [0] * len(labels)
@@ -658,7 +720,6 @@ def compute_frame_metrics(ft_window, recent_timestamps, dropped_flags, present_m
         if not placed:
             bins[-1] += 1
 
-    # Aggregate present mode (most common recent) and GPU busy
     mode = ""
     if present_modes:
         counts = {}
@@ -770,7 +831,7 @@ class PresentMonMonitor(threading.Thread):
         self.stop_ev = threading.Event()
         self.proc = None
         self.caps = probe_presentmon_flags(opts["exe_path"])
-        self.frames = deque(maxlen=6000)  # (recv_ts, app, pid, swap, ft_ms, dropped, pmode, gpu_busy)
+        self.frames = deque(maxlen=6000)
         self.stderr_tail = deque(maxlen=40)
         self.total_frames_seen = 0
         self.target_label = opts.get("target_label", "Auto")
@@ -788,10 +849,10 @@ class PresentMonMonitor(threading.Thread):
             cmd.append("--output_stdout")
         if caps.get("no_console_stats", True):
             cmd.append("--no_console_stats")
-        if caps.get("no_csv"):
-            cmd.append("--no_csv")
+        if caps.get("v1_metrics"):
+            cmd.append("--v1_metrics")
         if caps.get("session_name"):
-            cmd += ["--session_name", "RenderSmooth"]
+            cmd += ["--session_name", "RenderSmoothPM"]
         if caps.get("stop_existing_session"):
             cmd.append("--stop_existing_session")
 
@@ -824,11 +885,10 @@ class PresentMonMonitor(threading.Thread):
                     if ("msbetweenpresents" in low or "frametime" in low) and ("," in line):
                         header_idx = parse_presentmon_header(line)
                         continue
-                    if line.lower().startswith("application,") or line.lower().startswith("application\t"):
+                    if low.startswith("application,"):
                         header_idx = parse_presentmon_header(line)
                         continue
-                    # Ignore non-CSV diagnostic lines unless they look like errors
-                    if any(w in line.lower() for w in ("error", "admin", "privilege", "access", "etw")):
+                    if any(w in low for w in ("error", "admin", "privilege", "access", "etw")):
                         self.stderr_tail.append(line)
                     continue
                 parts = next(csv.reader([line]))
@@ -856,7 +916,7 @@ class PresentMonMonitor(threading.Thread):
         try:
             cmd = [str(self.opts["exe_path"]), "--terminate_existing_session"]
             if self.caps.get("session_name"):
-                cmd += ["--session_name", "RenderSmooth"]
+                cmd += ["--session_name", "RenderSmoothPM"]
             run(cmd, timeout=4)
         except Exception:
             pass
@@ -881,9 +941,8 @@ class PresentMonMonitor(threading.Thread):
         profiles = set(self.opts.get("profiles", ()))
         recent = [f for f in self.frames if f[0] >= cutoff]
         if not recent:
-            return [], {}, ("Waiting for game / emulator frames...", 0, "")
+            return [], {}, ("Waiting for frames (start game or switch to 'All visible presents')...", 0, "")
 
-        # Build per-(pid, app) summary for process list
         by_proc = {}
         for rec in recent:
             _, app, pid, swap, ft_ms, _, _, _ = rec
@@ -899,15 +958,27 @@ class PresentMonMonitor(threading.Thread):
 
         proc_list = sorted(by_proc.values(), key=lambda d: d["count"], reverse=True)[:8]
 
-        # Filter frames based on target_mode
-        if tmode == "auto":
+        if tmode in ("auto", "auto_fallback"):
             filtered = []
             for rec in recent:
                 c = classify(rec[1], extra)
                 if c and c[1] == "engine" and (c[0] == "Custom" or not profiles or c[0] in profiles):
                     filtered.append(rec)
             if not filtered:
-                return [], proc_list, ("No GameLoop / MuMu engine presents yet (start your game)", 0, "")
+                if tmode == "auto":
+                    return [], proc_list, ("No GameLoop / MuMu engine presents yet (launch a game)", 0, "")
+                # Fallback to dominant visible non-protected app so monitor immediately proves live FPS
+                visible = [rec for rec in recent if not is_protected(rec[1]) and rec[1].lower() != "rendersmooth.exe"]
+                if not visible:
+                    return [], proc_list, ("Waiting for visible presents...", 0, "")
+                sc_v = {}
+                for rec in visible:
+                    k = (rec[2], rec[1], rec[3])
+                    sc_v[k] = sc_v.get(k, 0) + 1
+                bk = max(sc_v.items(), key=lambda kv: kv[1])[0]
+                dom = [rec for rec in visible if (rec[2], rec[1], rec[3]) == bk]
+                lbl = f"{bk[1]} (PID {bk[0]}) [Desktop live — launch emulator to auto-lock]"
+                return dom, proc_list, (lbl, bk[0], bk[1])
         elif tmode.startswith("pid:"):
             try:
                 want_pid = int(tmode.split(":", 1)[1])
@@ -926,7 +997,6 @@ class PresentMonMonitor(threading.Thread):
             if not filtered:
                 return [], proc_list, ("Waiting for visible app presents...", 0, "")
 
-        # Pick dominant (pid, swapchain) to avoid mixing hidden/overlay swapchains
         sc_counts = {}
         for rec in filtered:
             k = (rec[2], rec[1], rec[3])
@@ -938,12 +1008,13 @@ class PresentMonMonitor(threading.Thread):
 
     def run(self):
         cmd = self._build_cmd()
-        self.log(f"Starting ETW capture: {self.opts['exe_path']} (target: {self.target_label})")
-        self.q.put(("pm_status", "starting", "Starting PresentMon ETW session..."))
+        self.log(f"Starting bundled PresentMon ETW capture ({self.caps.get('version_hint', 'PresentMon')}) · target: {self.target_label}")
+        self.q.put(("pm_status", "starting", "Starting bundled PresentMon ETW session..."))
         try:
             cflags = 0x08000000 if IS_WIN else 0
             self.proc = subprocess.Popen(
                 cmd,
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
@@ -961,7 +1032,7 @@ class PresentMonMonitor(threading.Thread):
         t_out.start()
         t_err.start()
 
-        self.q.put(("pm_status", "running", f"Capturing via PresentMon ETW ({self.caps.get('version_hint') or 'PresentMon'})"))
+        self.q.put(("pm_status", "running", f"Working · Capturing via {self.caps.get('version_hint') or 'Intel PresentMon'}"))
         start_ts = time.perf_counter()
         while not self.stop_ev.is_set():
             if self.proc.poll() is not None:
@@ -975,7 +1046,6 @@ class PresentMonMonitor(threading.Thread):
 
             now = time.perf_counter()
             dom_frames, proc_list, target_info = self._select_target_frames(now - 10.0)
-            # Use last 600 frames (up to ~10s) for accurate 1% Low & P99
             win = dom_frames[-600:]
             ft_vals = [f[4] for f in win]
             ts_vals = [f[0] for f in dom_frames[-180:]]
@@ -985,11 +1055,8 @@ class PresentMonMonitor(threading.Thread):
 
             metrics = compute_frame_metrics(ft_vals, ts_vals, drp_vals, modes, gpu_vals)
             if metrics:
-                # Append recent frame-time tail to sparkline (take up to 10 latest new frames)
-                tail = ft_vals[-12:]
-                med = metrics["med_ms"]
                 thr = metrics["stutter_thresh"]
-                for ft in tail:
+                for ft in ft_vals[-12:]:
                     self.ft_hist.append((ft, ft > thr))
                 self.fps_hist.append(metrics["fps"])
                 metrics["active_target"] = target_info[0]
@@ -1013,7 +1080,7 @@ class PresentMonMonitor(threading.Thread):
             self.stop_ev.wait(0.35)
 
         self.stop()
-        self.log("ETW capture stopped.")
+        self.log("PresentMon ETW capture stopped.")
         self.q.put(("pm_status", "stopped", "Monitor stopped."))
 
 
@@ -1053,8 +1120,7 @@ def diagnose(custom_exes=(), presentmon_path=""):
                 "WARN",
                 "Windows hypervisor is running",
                 "Hyper-V / Virtual Machine Platform / Sandbox / VBS owns virtualization, so emulators run nested and "
-                "slower, and often show black screens, hangs or 'virtualization not enabled' errors (MuMu documents "
-                "this conflict too).",
+                "slower, and often show black screens, hangs or virtualization conflicts.",
                 "hyperv",
             )
         elif virt != "True":
@@ -1077,8 +1143,7 @@ def diagnose(custom_exes=(), presentmon_path=""):
         add(
             "WARN",
             "Memory Integrity (Core Isolation) is on",
-            "It runs on the hypervisor and can hurt emulator speed. Manual: Windows Security > Device security > "
-            "Core isolation. Turning it off lowers protection, so it is your call.",
+            "It runs on the hypervisor and can hurt emulator speed. Manual: Windows Security > Device security > Core isolation.",
         )
 
     rc, out = ps(
@@ -1127,7 +1192,6 @@ def diagnose(custom_exes=(), presentmon_path=""):
 
     emus = find_emulators()
     all_exes = list(custom_exes) + [e for v in emus.values() for e in v]
-    # Deduplicate preserving order
     seen_e = set()
     dedup_exes = []
     for e in all_exes:
@@ -1138,7 +1202,7 @@ def diagnose(custom_exes=(), presentmon_path=""):
 
     for prof, exes in emus.items():
         if not exes:
-            add("INFO", prof, "not found (start it once, or use 'Add exe...' on the Fixes tab)")
+            add("INFO", prof, "not found (start it once, or use 'Add Exe...' on the Fixes page)")
             continue
         detail = f"{len(exes)} executable(s) found"
         if prof == "MuMu Player":
@@ -1179,14 +1243,15 @@ def diagnose(custom_exes=(), presentmon_path=""):
             "INFO",
             "MuMu in-app settings",
             "MuMu's renderer (DirectX vs Vulkan), CPU/RAM allocation and FPS cap are set inside MuMu's own settings. "
-            "Use the FPS & Frame Time tab to compare DirectX vs Vulkan frame pacing live.",
+            "Use the FPS & Frame Time page to compare DirectX vs Vulkan frame pacing live.",
         )
 
-    pm = find_presentmon(presentmon_path)
+    pm, pm_bundled = find_presentmon(presentmon_path)
     if pm:
-        add("OK", "PresentMon telemetry", f"Detected at {pm} (read-only ETW FPS & frame-time capture ready).")
+        src_lbl = "Bundled inside RenderSmooth.exe" if pm_bundled else str(pm)
+        add("OK", "PresentMon telemetry", f"{src_lbl} — ready for read-only ETW FPS & frame-time capture.")
     else:
-        add("INFO", "PresentMon telemetry", "Not found yet — open 'FPS & Frame Time' to locate or download official Intel PresentMon.")
+        add("WARN", "PresentMon telemetry", "PresentMon.exe not detected.")
 
     if psutil:
         counts = {}
@@ -1202,7 +1267,7 @@ def diagnose(custom_exes=(), presentmon_path=""):
     return F, emus
 
 
-# --------------------------------------------------------------------------- fixes (each reversible)
+# --------------------------------------------------------------------------- fixes & live Windows verification
 def _exe_reg_fix(bkey, key, builder, exes, undo):
     if not IS_WIN:
         return "requires Windows"
@@ -1228,7 +1293,6 @@ def _exe_reg_fix(bkey, key, builder, exes, undo):
 
 def fix_gpu_pref(exes, undo=False):
     def build(old):
-        # Preserve unrelated semicolon tokens while forcing GpuPreference=2;
         parts = [p for p in str(old or "").split(";") if p.strip() and not p.strip().lower().startswith("gpupreference=")]
         parts.append("GpuPreference=2")
         return ";".join(parts) + ";"
@@ -1284,7 +1348,7 @@ def fix_power(exes=None, undo=False):
             b["power"] = m.group(1)
             save_backup(b)
         rc, out = run(["powercfg", "/setactive", HIGH_PERF_GUID])
-        if rc:  # plan hidden on modern-standby PCs: duplicate from template
+        if rc:
             rc, out = run(["powercfg", "-duplicatescheme", HIGH_PERF_GUID])
             m2 = re.search(r"([0-9a-fA-F]{8}-[0-9a-fA-F-]{27})", out)
             if m2:
@@ -1344,13 +1408,119 @@ def fix_cache(exes=None, undo=False):
 
 
 FIXES = {
-    "gpu_pref": ("Force emulators onto the high-performance GPU", fix_gpu_pref, "gpu_pref"),
-    "fso": ("Disable fullscreen optimizations for emulator exes", fix_fso, "fso"),
-    "power": ("Switch to the High performance power plan", fix_power, "power"),
-    "gamedvr": ("Disable Windows Game Bar background capture (reduces micro-stutters)", fix_gamedvr, "gamedvr"),
-    "hyperv": ("Turn off Windows hypervisor at boot (needs admin + restart)", fix_hyperv, "hyperv"),
-    "cache": ("Clear Windows GPU driver shader caches (fixes shader glitches)", fix_cache, None),
+    "gpu_pref": (
+        "Force emulators onto the high-performance GPU",
+        "Sets Windows Graphics preference (GpuPreference=2) for GameLoop & MuMu executables.",
+        fix_gpu_pref,
+        "gpu_pref",
+        True,
+    ),
+    "fso": (
+        "Disable fullscreen optimizations for emulator exes",
+        "Sets DISABLEDXMAXIMIZEDWINDOWEDMODE on emulator exes to reduce window-mode frame pacing stutters.",
+        fix_fso,
+        "fso",
+        True,
+    ),
+    "power": (
+        "Switch to the High performance power plan",
+        "Activates Windows High performance plan so CPU clocks ramp immediately without lag.",
+        fix_power,
+        "power",
+        False,
+    ),
+    "gamedvr": (
+        "Disable Windows Game Bar background capture",
+        "Turns off GameDVR background recording to eliminate hidden frame-time micro-stutters.",
+        fix_gamedvr,
+        "gamedvr",
+        False,
+    ),
+    "hyperv": (
+        "Turn off Windows hypervisor at boot (needs admin + restart)",
+        "Disables hypervisorlaunchtype for native VT-x/SVM speed. Reversible; affects WSL2/Docker until undone.",
+        fix_hyperv,
+        "hyperv",
+        False,
+    ),
+    "cache": (
+        "Clear Windows GPU driver shader caches",
+        "Deletes stale DirectX / NVIDIA / AMD shader cache files (rebuilds cleanly on next launch).",
+        fix_cache,
+        None,
+        False,
+    ),
 }
+
+
+def verify_fix_status(key, exes, last_cache_note=""):
+    """
+    Inspect ACTUAL live Windows state for a fix and return (is_applied, badge_text, tone).
+    tone is one of: 'ok', 'warn', 'info', 'muted'.
+    """
+    if not IS_WIN:
+        if key == "cache" and last_cache_note:
+            return False, f"CLEARED ({last_cache_note})", "info"
+        return False, "WINDOWS ONLY", "muted"
+
+    if key == "gpu_pref":
+        if not exes:
+            return False, "ADD EXE FIRST", "warn"
+        rk = r"Software\Microsoft\DirectX\UserGpuPreferences"
+        applied = sum(1 for e in exes if "GpuPreference=2" in str(reg_get(HKCU, rk, e) or ""))
+        if applied == len(exes):
+            return True, f"APPLIED · WORKING ({applied}/{len(exes)} exe)", "ok"
+        if applied > 0:
+            return False, f"PARTIAL ({applied}/{len(exes)} exe)", "warn"
+        return False, "NOT APPLIED", "muted"
+
+    if key == "fso":
+        if not exes:
+            return False, "ADD EXE FIRST", "warn"
+        lk = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers"
+        applied = sum(1 for e in exes if "DISABLEDXMAXIMIZEDWINDOWEDMODE" in str(reg_get(HKCU, lk, e) or ""))
+        if applied == len(exes):
+            return True, f"APPLIED · WORKING ({applied}/{len(exes)} exe)", "ok"
+        if applied > 0:
+            return False, f"PARTIAL ({applied}/{len(exes)} exe)", "warn"
+        return False, "NOT APPLIED", "muted"
+
+    if key == "power":
+        rc, out = run(["powercfg", "/getactivescheme"])
+        m = re.search(r"\(([^)]+)\)", out)
+        plan = m.group(1) if m else (out[:28] or "Unknown")
+        low = plan.lower()
+        if "high" in low or "ultimate" in low:
+            return True, f"APPLIED · WORKING ({plan[:20]})", "ok"
+        return False, f"NOT APPLIED ({plan[:20]})", "warn"
+
+    if key == "gamedvr":
+        dvr1 = reg_get(HKCU, r"Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled")
+        dvr2 = reg_get(HKCU, r"System\GameConfigStore", "GameDVR_Enabled")
+        if dvr1 == 0 and dvr2 == 0:
+            return True, "APPLIED · WORKING", "ok"
+        return False, "NOT APPLIED", "muted"
+
+    if key == "hyperv":
+        if not is_admin():
+            return False, "NEEDS ADMIN", "warn"
+        rc, out = run(["bcdedit", "/enum", "{current}"])
+        m = re.search(r"hypervisorlaunchtype\s+(\w+)", out, re.I)
+        val = m.group(1) if m else "Auto"
+        if val.lower() == "off":
+            return True, "APPLIED · WORKING (reboot if pending)", "ok"
+        return False, f"NOT APPLIED ({val})", "muted"
+
+    if key == "cache":
+        if last_cache_note:
+            return False, f"CLEARED ({last_cache_note})", "info"
+        return False, "READY TO CLEAR", "info"
+
+    return False, "READY", "muted"
+
+
+def check_all_fixes_status(exes, last_cache_note=""):
+    return {k: verify_fix_status(k, exes, last_cache_note) for k in FIXES}
 
 
 # --------------------------------------------------------------------------- live booster
@@ -1370,12 +1540,12 @@ def disable_power_throttling(pid):
         k32.SetProcessInformation.restype = wintypes.BOOL
         k32.CloseHandle.argtypes = [wintypes.HANDLE]
         k32.CloseHandle.restype = wintypes.BOOL
-        h = k32.OpenProcess(0x0200, False, int(pid))  # PROCESS_SET_INFORMATION
+        h = k32.OpenProcess(0x0200, False, int(pid))
         if not h:
             return False
         try:
-            st = PTS(1, 1, 0)  # version 1, control EXECUTION_SPEED, state 0 = not throttled
-            ok = k32.SetProcessInformation(h, 4, ctypes.byref(st), ctypes.sizeof(st))  # 4 = ProcessPowerThrottling
+            st = PTS(1, 1, 0)
+            ok = k32.SetProcessInformation(h, 4, ctypes.byref(st), ctypes.sizeof(st))
             return bool(ok)
         finally:
             k32.CloseHandle(h)
@@ -1390,16 +1560,23 @@ class Booster(threading.Thread):
         self.stop_ev = threading.Event()
         self.boosted = {}   # pid -> (orig_nice, name, profile, ecoqos_ok)
         self.lowered = {}   # pid -> (orig_nice, name, cpu_at_lower)
-        self.hitches = deque(maxlen=5000)  # (timestamp, overshoot_ms)
+        self.hitches = deque(maxlen=5000)
         self.cores = (psutil.cpu_count() if psutil else 1) or 1
         self.profiles = set(opts["profiles"])
         self.extra = {n.strip().lower() for n in opts.get("extra", []) if n.strip()}
+
+    def update_opts(self, profiles=None, boost=None, lower=None):
+        if profiles is not None:
+            self.profiles = set(profiles)
+        if boost is not None:
+            self.opts["boost"] = bool(boost)
+        if lower is not None:
+            self.opts["lower"] = bool(lower)
 
     def log(self, m):
         self.q.put(("log", m))
 
     def _jitter(self):
-        # Scheduler-latency probe: a 16 ms sleep that overshoots a lot means the system stalled.
         while not self.stop_ev.is_set():
             t = time.perf_counter()
             time.sleep(0.016)
@@ -1457,6 +1634,13 @@ class Booster(threading.Thread):
                             f"boosted {name} [{c[0]}] pid {pid}: High priority, "
                             f"power-throttling opt-out {'ok' if eco_ok else 'n/a'}"
                         )
+                    elif not self.opts["boost"] and pid in self.boosted:
+                        rec = self.boosted.pop(pid)
+                        try:
+                            p.nice(rec[0])
+                        except Exception:
+                            pass
+                        self.log(f"restored priority for {name} pid {pid} (Engine boost unchecked)")
                     boost_rec = self.boosted.get(pid)
                     try:
                         nice_now = p.nice()
@@ -1494,10 +1678,16 @@ class Booster(threading.Thread):
                     p.nice(psutil.BELOW_NORMAL_PRIORITY_CLASS)
                     self.lowered[pid] = (psutil.NORMAL_PRIORITY_CLASS, name, cpu)
                     self.log(f"lowered background {name} (pid {pid}, {cpu:.0f}% CPU)")
+                elif not self.opts["lower"] and pid in self.lowered:
+                    rec = self.lowered.pop(pid)
+                    try:
+                        p.nice(rec[0])
+                    except Exception:
+                        pass
+                    self.log(f"restored background priority for {name} pid {pid}")
             except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
                 continue
 
-        # Prune exited processes cleanly so active counts remain accurate
         for pid in list(self.boosted.keys()):
             if pid not in alive_pids:
                 self.boosted.pop(pid, None)
@@ -1573,120 +1763,428 @@ def bind_mousewheel(widget, target_widget):
     widget.bind("<MouseWheel>", _on_wheel, add="+")
 
 
-class PillNavBar(tk.Frame):
-    """Sleek custom dark pill tab bar with neon violet active bar & status dots."""
+class PrimaryButton(tk.Label):
+    """Crisp flat Tailwind-style button using tk.Label (100% reliable dark colors on Windows 10/11)."""
 
-    def __init__(self, parent, items, on_select):
-        super().__init__(parent, bg=BG_DEEP)
-        self.on_select = on_select
-        self.active_key = None
-        self.tabs = {}
-        for key, label in items:
-            holder = tk.Frame(self, bg=BG_DEEP, cursor="hand2", padx=2)
-            holder.pack(side="left", padx=(0, 6))
-            pill = tk.Frame(holder, bg=BG_BAR, padx=14, pady=7, cursor="hand2",
-                            highlightthickness=1, highlightbackground=BORDER)
-            pill.pack(fill="x")
-            dot = tk.Label(pill, text="", bg=BG_BAR, fg=COL_OK, font=("Segoe UI", 8, "bold"), cursor="hand2")
-            lbl = tk.Label(pill, text=label, bg=BG_BAR, fg=TEXT_DIM,
-                           font=("Segoe UI", 10, "bold"), cursor="hand2")
-            dot.pack(side="left", padx=(0, 4) if key in ("fps", "live") else (0, 0))
-            lbl.pack(side="left")
-            bar = tk.Frame(holder, height=3, bg=BG_DEEP)
-            bar.pack(fill="x", pady=(3, 0))
+    def __init__(self, parent, text, command, variant="primary", padx=13, pady=6):
+        self.variant = variant
+        self.command = command
+        self.enabled = True
+        self._text = text
+        bg, fg, hov, bd = self._palette(variant)
+        super().__init__(
+            parent,
+            text=text,
+            bg=bg,
+            fg=fg,
+            activebackground=hov,
+            activeforeground=fg,
+            font=("Segoe UI", 9, "bold"),
+            padx=padx,
+            pady=pady,
+            cursor="hand2",
+            highlightthickness=1,
+            highlightbackground=bd,
+            highlightcolor=bd,
+        )
+        self._bg, self._fg, self._hov, self._bd = bg, fg, hov, bd
+        self.bind("<Enter>", self._on_enter)
+        self.bind("<Leave>", self._on_leave)
+        self.bind("<Button-1>", self._on_click)
 
-            rec = {"holder": holder, "pill": pill, "lbl": lbl, "dot": dot, "bar": bar, "hover": False, "badge": ""}
-            self.tabs[key] = rec
+    @staticmethod
+    def _palette(variant):
+        if variant == "primary":
+            return PRIMARY, ON_PRIMARY, PRIMARY_GLOW, PRIMARY_GLOW
+        if variant == "teal":
+            return SECONDARY_CONTAINER, ON_SECONDARY_CONTAINER, "#0D4A46", SECONDARY
+        if variant == "danger":
+            return ERROR_CONTAINER, ON_ERROR_CONTAINER, "#6B0E2B", "#9F1239"
+        if variant == "ok":
+            return SUCCESS_CONTAINER, ON_SUCCESS_CONTAINER, "#0A7556", "#10B981"
+        # ghost / secondary
+        return SURFACE_CONTAINER_HIGH, ON_SURFACE, "#2F234D", OUTLINE
 
-            for w in (holder, pill, lbl, dot, bar):
-                w.bind("<Button-1>", lambda _e, k=key: self.select(k))
-                w.bind("<Enter>", lambda _e, k=key: self._hover(k, True))
-                w.bind("<Leave>", lambda _e, k=key: self._hover(k, False))
+    def config(self, cnf=None, **kw):
+        if "text" in kw:
+            self._text = kw["text"]
+        if "variant" in kw:
+            self.variant = kw.pop("variant")
+            self._bg, self._fg, self._hov, self._bd = self._palette(self.variant)
+            kw.setdefault("bg", self._bg)
+            kw.setdefault("fg", self._fg)
+            kw.setdefault("highlightbackground", self._bd)
+        if "state" in kw:
+            st = kw.pop("state")
+            self.enabled = (st != "disabled")
+            if not self.enabled:
+                kw["bg"] = SURFACE_CONTAINER
+                kw["fg"] = TEXT_MUTED
+                kw["cursor"] = "arrow"
+            else:
+                kw["bg"] = self._bg
+                kw["fg"] = self._fg
+                kw["cursor"] = "hand2"
+        return super().config(cnf, **kw)
 
-    def _hover(self, key, state):
-        rec = self.tabs[key]
-        rec["hover"] = state
-        self._render_tab(key)
+    configure = config
 
-    def set_badge(self, key, text="", color=COL_OK):
-        if key not in self.tabs:
-            return
-        rec = self.tabs[key]
-        rec["badge"] = text
-        rec["dot"].config(text=text, fg=color)
-        if text:
-            rec["dot"].pack_configure(padx=(0, 5))
-        self._render_tab(key)
+    def _on_enter(self, _e):
+        if self.enabled:
+            super().config(bg=self._hov, highlightbackground=PRIMARY_GLOW if self.variant == "ghost" else self._fg)
 
-    def select(self, key, notify=True):
-        self.active_key = key
-        for k in self.tabs:
-            self._render_tab(k)
-        if notify and self.on_select:
-            self.on_select(key)
+    def _on_leave(self, _e):
+        if self.enabled:
+            super().config(bg=self._bg, highlightbackground=self._bd)
 
-    def _render_tab(self, key):
-        rec = self.tabs[key]
-        active = (key == self.active_key)
-        if active:
-            bg = BG_ACTIVE
-            bd = BORDER_HI
-            fg = TEXT_MAIN
-            bar_col = ACCENT
-        elif rec["hover"]:
-            bg = BG_HOVER
-            bd = _blend_hex(BORDER, ACCENT, 0.45)
-            fg = ACCENT_SOFT
-            bar_col = BG_DEEP
+    def _on_click(self, _e):
+        if self.enabled and self.command:
+            self.command()
+
+
+class StatusBadge(tk.Label):
+    """Crisp Tailwind-container status pill."""
+
+    def __init__(self, parent, text="", tone="muted", font_size=8):
+        bg, fg, bd = TONE_STYLES.get(tone, TONE_STYLES["muted"])
+        super().__init__(
+            parent,
+            text=text,
+            bg=bg,
+            fg=fg,
+            font=("Segoe UI", font_size, "bold"),
+            padx=9,
+            pady=3,
+            highlightthickness=1,
+            highlightbackground=bd,
+            highlightcolor=bd,
+        )
+        self._tone = tone
+
+    def set_status(self, text, tone="muted"):
+        bg, fg, bd = TONE_STYLES.get(tone, TONE_STYLES["muted"])
+        self._tone = tone
+        super().config(text=text, bg=bg, fg=fg, highlightbackground=bd, highlightcolor=bd)
+
+
+class SmoothCheckBox(tk.Frame):
+    """
+    Custom high-contrast interactive checkbox widget — 100% reliable on Windows 10/11
+    and all DPI scales, with a crisp drawn checkmark and live WORKING / APPLIED status badge!
+    Replaces flaky ttk 'clam' TCheckbutton dark indicators completely.
+    """
+
+    def __init__(
+        self,
+        parent,
+        text,
+        checked=False,
+        command=None,
+        bg=SURFACE_CONTAINER,
+        font_size=9,
+        show_status=True,
+        initial_status="OFF",
+        initial_tone="muted",
+        wraplength=0,
+    ):
+        super().__init__(parent, bg=bg, cursor="hand2")
+        self._bg = bg
+        self._text = text
+        self._command = command
+        self._hover = False
+        self.var = tk.BooleanVar(value=bool(checked))
+
+        self.box_canvas = tk.Canvas(
+            self,
+            width=24,
+            height=24,
+            bg=bg,
+            highlightthickness=0,
+            bd=0,
+            cursor="hand2",
+            takefocus=1,
+        )
+        self.box_canvas.pack(side="left", padx=(0, 8))
+
+        self.lbl_text = tk.Label(
+            self,
+            text=text,
+            bg=bg,
+            fg=ON_SURFACE if checked else ON_SURFACE_VARIANT,
+            font=("Segoe UI", font_size, "bold" if checked else "normal"),
+            anchor="w",
+            justify="left",
+            wraplength=wraplength,
+            cursor="hand2",
+        )
+        self.lbl_text.pack(side="left", fill="x", expand=True)
+
+        self.status_badge = None
+        if show_status:
+            self.status_badge = StatusBadge(self, text=initial_status, tone=initial_tone, font_size=8)
+            self.status_badge.pack(side="right", padx=(10, 0))
+
+        for w in (self, self.box_canvas, self.lbl_text):
+            w.bind("<Button-1>", self._clicked)
+            w.bind("<Enter>", lambda _e: self._set_hover(True))
+            w.bind("<Leave>", lambda _e: self._set_hover(False))
+        self.box_canvas.bind("<space>", self._clicked)
+        self.box_canvas.bind("<Return>", self._clicked)
+
+        self._draw_box()
+
+    def _set_hover(self, state):
+        self._hover = bool(state)
+        self._draw_box()
+
+    def _clicked(self, _e=None):
+        new_val = not bool(self.var.get())
+        self.var.set(new_val)
+        self._draw_box()
+        if self._command:
+            self._command(new_val)
+        return "break"
+
+    def toggle(self):
+        return self._clicked()
+
+    def get(self):
+        return bool(self.var.get())
+
+    def set(self, val, notify=False):
+        val = bool(val)
+        changed = (val != bool(self.var.get()))
+        self.var.set(val)
+        self._draw_box()
+        if notify and changed and self._command:
+            self._command(val)
+
+    def set_label(self, text):
+        self._text = text
+        self.lbl_text.config(text=text)
+
+    def set_status(self, text, tone="muted"):
+        if self.status_badge is not None:
+            self.status_badge.set_status(text, tone)
+
+    def set_card_bg(self, bg):
+        self._bg = bg
+        super().config(bg=bg)
+        self.box_canvas.config(bg=bg)
+        self.lbl_text.config(bg=bg)
+        self._draw_box()
+
+    def _draw_box(self):
+        c = self.box_canvas
+        c.delete("all")
+        checked = bool(self.var.get())
+        if checked:
+            fill_c = PRIMARY_GLOW if self._hover else PRIMARY
+            outline_c = ON_PRIMARY if self._hover else ACCENT_LAVENDER
+            c.create_rectangle(2, 2, 22, 22, fill=fill_c, outline=outline_c, width=2)
+            # Bold high-contrast white checkmark
+            c.create_line(6, 12, 10, 17, 18, 7, fill="#FFFFFF", width=3, capstyle="round", joinstyle="round")
+            self.lbl_text.config(fg=ON_SURFACE, font=("Segoe UI", 9, "bold"))
         else:
-            bg = BG_BAR
-            bd = BORDER
-            fg = TEXT_DIM
-            bar_col = BG_DEEP
-        rec["pill"].config(bg=bg, highlightbackground=bd)
-        rec["lbl"].config(bg=bg, fg=fg)
-        rec["dot"].config(bg=bg)
-        rec["bar"].config(bg=bar_col)
+            fill_c = SURFACE_CONTAINER_HIGH if self._hover else BG_INPUT
+            outline_c = PRIMARY_GLOW if self._hover else "#5A4A7A"
+            c.create_rectangle(2, 2, 22, 22, fill=fill_c, outline=outline_c, width=2)
+            self.lbl_text.config(
+                fg=ON_PRIMARY_CONTAINER if self._hover else ON_SURFACE_VARIANT,
+                font=("Segoe UI", 9, "normal"),
+            )
+
+
+class SidebarNavItem(tk.Frame):
+    """Render Smooth 3.0 left-sidebar navigation item with active violet glow bar & live badge."""
+
+    def __init__(self, parent, key, icon, label, on_click):
+        super().__init__(parent, bg=SURFACE_CONTAINER_LOW, cursor="hand2")
+        self.key = key
+        self.icon = icon
+        self.label_text = label
+        self.on_click = on_click
+        self.active = False
+        self._hover = False
+        self._badge_text = ""
+        self._badge_tone = "muted"
+
+        self.inner = tk.Frame(self, bg=SURFACE_CONTAINER_LOW, padx=10, pady=8, cursor="hand2")
+        self.inner.pack(fill="x", pady=1)
+
+        self.accent_bar = tk.Frame(self.inner, width=3, height=22, bg=SURFACE_CONTAINER_LOW, cursor="hand2")
+        self.accent_bar.pack(side="left", padx=(0, 8))
+
+        self.icon_lbl = tk.Label(
+            self.inner, text=icon, width=2, bg=SURFACE_CONTAINER_LOW, fg=ACCENT_LAVENDER,
+            font=("Segoe UI", 10, "bold"), cursor="hand2",
+        )
+        self.icon_lbl.pack(side="left", padx=(0, 6))
+
+        self.txt_lbl = tk.Label(
+            self.inner, text=label, bg=SURFACE_CONTAINER_LOW, fg=ON_SURFACE_VARIANT,
+            font=("Segoe UI", 10), anchor="w", cursor="hand2",
+        )
+        self.txt_lbl.pack(side="left", fill="x", expand=True)
+
+        self.badge_lbl = tk.Label(
+            self.inner, text="", bg=SURFACE_CONTAINER_LOW, fg=ACCENT_LAVENDER,
+            font=("Segoe UI", 7, "bold"), padx=4, cursor="hand2",
+        )
+        self.badge_lbl.pack(side="right")
+
+        for w in (self, self.inner, self.accent_bar, self.icon_lbl, self.txt_lbl, self.badge_lbl):
+            w.bind("<Button-1>", lambda _e, k=key: self.on_click(k))
+            w.bind("<Enter>", lambda _e: self._set_hover(True))
+            w.bind("<Leave>", lambda _e: self._set_hover(False))
+
+    def _set_hover(self, val):
+        self._hover = val
+        self._render()
+
+    def set_active(self, active):
+        self.active = bool(active)
+        self._render()
+
+    def set_badge(self, text="", tone="violet"):
+        self._badge_text = text
+        self._badge_tone = tone
+        self._render()
+
+    def _render(self):
+        if self.active:
+            bg = PRIMARY_CONTAINER
+            bar_c = PRIMARY_GLOW
+            fg = ON_PRIMARY_CONTAINER
+            ic_fg = ACCENT_LAVENDER
+            fnt = ("Segoe UI", 10, "bold")
+        elif self._hover:
+            bg = SURFACE_CONTAINER
+            bar_c = OUTLINE
+            fg = ON_SURFACE
+            ic_fg = ACCENT_LAVENDER
+            fnt = ("Segoe UI", 10, "bold")
+        else:
+            bg = SURFACE_CONTAINER_LOW
+            bar_c = SURFACE_CONTAINER_LOW
+            fg = ON_SURFACE_VARIANT
+            ic_fg = ON_SURFACE_VARIANT
+            fnt = ("Segoe UI", 10)
+
+        super().config(bg=SURFACE_CONTAINER_LOW)
+        self.inner.config(bg=bg)
+        self.accent_bar.config(bg=bar_c)
+        self.icon_lbl.config(bg=bg, fg=ic_fg)
+        self.txt_lbl.config(bg=bg, fg=fg, font=fnt)
+        if self._badge_text:
+            b_bg, b_fg, _ = TONE_STYLES.get(self._badge_tone, TONE_STYLES["violet"])
+            self.badge_lbl.config(text=self._badge_text, bg=b_bg, fg=b_fg, padx=5, pady=1)
+        else:
+            self.badge_lbl.config(text="", bg=bg, padx=0, pady=0)
+
+
+class ScrollablePage(tk.Frame):
+    """Smooth mousewheel-scrollable page container for clean smaller-screen fit."""
+
+    def __init__(self, parent, bg=SURFACE):
+        super().__init__(parent, bg=bg)
+        self.bg = bg
+        self.grid_rowconfigure(0, weight=1)
+        self.grid_columnconfigure(0, weight=1)
+
+        self.canvas = tk.Canvas(self, bg=bg, highlightthickness=0, bd=0)
+        self.vsb = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
+        self.inner = tk.Frame(self.canvas, bg=bg)
+
+        self._win_id = self.canvas.create_window((0, 0), window=self.inner, anchor="nw")
+        self.canvas.configure(yscrollcommand=self.vsb.set)
+        self.canvas.grid(row=0, column=0, sticky="nsew")
+        self.vsb.grid(row=0, column=1, sticky="ns")
+
+        self.inner.bind("<Configure>", self._on_inner_cfg)
+        self.canvas.bind("<Configure>", self._on_canvas_cfg)
+        bind_mousewheel(self.canvas, self.canvas)
+        bind_mousewheel(self.inner, self.canvas)
+
+    def _on_inner_cfg(self, _e=None):
+        try:
+            self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+        except Exception:
+            pass
+
+    def _on_canvas_cfg(self, e):
+        try:
+            self.canvas.itemconfigure(self._win_id, width=e.width)
+        except Exception:
+            pass
+
+    def bind_scroll_children(self):
+        def _walk(w):
+            bind_mousewheel(w, self.canvas)
+            for ch in w.winfo_children():
+                _walk(ch)
+        _walk(self.inner)
 
 
 # --------------------------------------------------------------------------- main application
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title(f"{APP} {VERSION}  ·  GameLoop & MuMu Player  ·  by {DEV}")
-        self.geometry("1100x760")
-        self.minsize(940, 650)
-        self.configure(bg=BG_DEEP)
+        self.title(f"{APP} {VERSION}  ·  by {DEV}  ({HANDLE_TAG})")
+        self.configure(bg=SURFACE)
+        try:
+            sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+        except Exception:
+            sw, sh = 1280, 760
+        win_w = min(1220, max(960, sw - 64))
+        win_h = min(790, max(600, sh - 76))
+        pos_x = max(0, (sw - win_w) // 2)
+        pos_y = max(0, (sh - win_h) // 2 - 12)
+        self.geometry(f"{win_w}x{win_h}+{pos_x}+{pos_y}")
+        self.minsize(min(980, max(860, sw - 40)), min(630, max(560, sh - 60)))
 
         self.q = queue.Queue()
         self.cfg = load_config()
         self.findings = []
         self.detected_exes = []
+        self.fix_status_map = {}
         self.custom_exes = list(self.cfg.get("custom_exes", []))
+        self.last_cache_note = self.cfg.get("last_cache_clear", "")
         self.booster = None
         self.pm_monitor = None
-        self.pm_path = find_presentmon(self.cfg.get("presentmon_path", ""))
-        self.pm_downloading = False
+        self.pm_path, self.pm_is_bundled = find_presentmon(self.cfg.get("presentmon_path", ""))
         self.pm_last_stats = None
         self.pm_csv_rows = deque(maxlen=5000)
         self.diag_filter = "all"
+        self._health_score = 100
+        self._last_live_stats = {
+            "total": 0.0, "ram": 0.0, "ram_used_gb": 0.0, "ram_total_gb": 0.0,
+            "eng_cpu": 0.0, "counts": {}, "eng_mem": 0, "hitches": 0,
+            "worst": 0.0, "boosted": 0, "lowered": 0, "engines": [],
+        }
         self._auto_boost_tried = False
         self._closing = False
-        self._banner_job = None
+        self._busy_fixes = set()
 
         # Rolling graph buffers
         self.hist_total = deque([0.0] * 90, maxlen=90)
         self.hist_eng = deque([0.0] * 90, maxlen=90)
-        self.pm_ft_hist = deque(maxlen=120)   # (ms, is_stutter)
+        self.pm_ft_hist = deque(maxlen=120)
         self.pm_fps_hist = deque(maxlen=90)
 
         # Image references (prevent GC)
         self._window_icon = None
-        self._header_logo_img = None
-        self._header_left_img = None
-        self._header_right_img = None
-        self._banner_strip_photo = None
-        self._banner_card_photo = None
+        self._side_logo_img = None
+        self._home_logo_img = None
+        self._home_banner_img = None
+
+        # Widget registries (populated in _build_*_page)
+        self.nav_items = {}
+        self.pages = {}
+        self.fix_cbs = {}
+        self.fix_cards = {}
+        self.fix_sublabels = {}
+        self.home_fix_cbs = {}
 
         self._setup_fonts()
         self._setup_styles()
@@ -1695,9 +2193,14 @@ class App(tk.Tk):
         self._apply_dark_titlebar()
         self.protocol("WM_DELETE_WINDOW", self._close)
         self._bind_exit_handlers()
+
+        # Sync initial live Windows fix state immediately, then run full diagnosis
+        self.after(60, self._sync_fix_status_async)
         self.after(90, self._poll)
-        self.after(150, self._refresh_target_procs)
+        self.after(140, self._refresh_target_procs)
         self.run_diagnosis()
+        if self.cfg.get("auto_boost", False):
+            self.after(1800, self._maybe_auto_boost)
 
     def _setup_fonts(self):
         avail = set(tkfont.families())
@@ -1705,11 +2208,11 @@ class App(tk.Tk):
         self.f_mono = "Consolas" if "Consolas" in avail else ("DejaVu Sans Mono" if "DejaVu Sans Mono" in avail else "Courier")
 
     def _setup_styles(self):
-        self.option_add("*TCombobox*Listbox.background", BG_ELEVATED)
-        self.option_add("*TCombobox*Listbox.foreground", TEXT_MAIN)
-        self.option_add("*TCombobox*Listbox.selectBackground", ACCENT)
+        self.option_add("*TCombobox*Listbox.background", SURFACE_CONTAINER_HIGH)
+        self.option_add("*TCombobox*Listbox.foreground", ON_SURFACE)
+        self.option_add("*TCombobox*Listbox.selectBackground", PRIMARY)
         self.option_add("*TCombobox*Listbox.selectForeground", "#ffffff")
-        self.option_add("*TCombobox*Listbox.font", f"{{{self.f_ui}}} 10")
+        self.option_add("*TCombobox*Listbox.font", f"{{{self.f_ui}}} 9")
 
         st = ttk.Style(self)
         try:
@@ -1717,167 +2220,64 @@ class App(tk.Tk):
         except Exception:
             pass
 
-        st.configure(".", background=BG_DEEP, foreground=TEXT_MAIN, font=(self.f_ui, 10))
-        st.configure("TFrame", background=BG_DEEP)
-        st.configure("Card.TFrame", background=BG_CARD)
-        st.configure("Bar.TFrame", background=BG_BAR)
-        st.configure("TLabel", background=BG_DEEP, foreground=TEXT_MAIN)
-        st.configure("Card.TLabel", background=BG_CARD, foreground=TEXT_MAIN)
-        st.configure("Dim.TLabel", background=BG_CARD, foreground=TEXT_DIM)
-        st.configure("Muted.TLabel", background=BG_CARD, foreground=TEXT_MUTED)
-        st.configure("Bar.TLabel", background=BG_BAR, foreground=TEXT_DIM)
-
-        st.configure(
-            "TButton",
-            background=BG_ELEVATED,
-            foreground=TEXT_MAIN,
-            bordercolor=BORDER,
-            lightcolor=BG_ELEVATED,
-            darkcolor=BG_ELEVATED,
-            focuscolor=ACCENT,
-            padding=(12, 6),
-            font=(self.f_ui, 9, "bold"),
-            relief="flat",
-        )
-        st.map(
-            "TButton",
-            background=[("active", BG_HOVER), ("pressed", BG_ACTIVE), ("disabled", BG_BAR)],
-            foreground=[("disabled", TEXT_MUTED)],
-            bordercolor=[("active", ACCENT)],
-        )
-
-        st.configure(
-            "Accent.TButton",
-            background=ACCENT,
-            foreground="#ffffff",
-            bordercolor=ACCENT,
-            lightcolor=ACCENT,
-            darkcolor=ACCENT,
-            padding=(14, 7),
-            font=(self.f_ui, 9, "bold"),
-            relief="flat",
-        )
-        st.map(
-            "Accent.TButton",
-            background=[("active", ACCENT_HI), ("pressed", BORDER_HI), ("disabled", BG_ELEVATED)],
-            foreground=[("disabled", TEXT_MUTED)],
-        )
-
-        st.configure(
-            "Cyan.TButton",
-            background="#13283d",
-            foreground=ACCENT_CYAN,
-            bordercolor="#1f4e78",
-            lightcolor="#13283d",
-            darkcolor="#13283d",
-            padding=(12, 6),
-            font=(self.f_ui, 9, "bold"),
-            relief="flat",
-        )
-        st.map("Cyan.TButton", background=[("active", "#1b3b59")], bordercolor=[("active", ACCENT_CYAN)])
-
-        st.configure(
-            "Danger.TButton",
-            background="#2b1322",
-            foreground=COL_BAD,
-            bordercolor="#5c223b",
-            lightcolor="#2b1322",
-            darkcolor="#2b1322",
-            padding=(12, 6),
-            font=(self.f_ui, 9, "bold"),
-            relief="flat",
-        )
-        st.map("Danger.TButton", background=[("active", "#421a2f")], bordercolor=[("active", COL_BAD)])
-
-        st.configure(
-            "TCheckbutton",
-            background=BG_CARD,
-            foreground=TEXT_MAIN,
-            indicatorcolor=BG_INPUT,
-            indicatorforeground="#ffffff",
-            upperbordercolor=BORDER_HI,
-            lowerbordercolor=BORDER_HI,
-            padding=(4, 3),
-            font=(self.f_ui, 9),
-        )
-        st.map(
-            "TCheckbutton",
-            background=[("active", BG_CARD)],
-            foreground=[("active", ACCENT_SOFT)],
-            indicatorcolor=[("selected", ACCENT), ("!selected", BG_INPUT)],
-        )
-        st.configure(
-            "Deep.TCheckbutton",
-            background=BG_DEEP,
-            foreground=TEXT_MAIN,
-            indicatorcolor=BG_INPUT,
-            indicatorforeground="#ffffff",
-            upperbordercolor=BORDER_HI,
-            lowerbordercolor=BORDER_HI,
-            padding=(3, 2),
-            font=(self.f_ui, 9),
-        )
-        st.map(
-            "Deep.TCheckbutton",
-            background=[("active", BG_DEEP)],
-            foreground=[("active", ACCENT_SOFT)],
-            indicatorcolor=[("selected", ACCENT), ("!selected", BG_INPUT)],
-        )
+        st.configure(".", background=SURFACE, foreground=ON_SURFACE, font=(self.f_ui, 9))
+        st.configure("TFrame", background=SURFACE)
+        st.configure("TLabel", background=SURFACE, foreground=ON_SURFACE)
 
         st.configure(
             "TEntry",
             fieldbackground=BG_INPUT,
-            foreground=TEXT_MAIN,
-            insertcolor=TEXT_MAIN,
-            bordercolor=BORDER,
-            lightcolor=BORDER,
-            darkcolor=BORDER,
+            foreground=ON_SURFACE,
+            insertcolor=ON_SURFACE,
+            bordercolor=OUTLINE,
+            lightcolor=OUTLINE,
+            darkcolor=OUTLINE,
             padding=5,
         )
-        st.map("TEntry", bordercolor=[("focus", ACCENT)], fieldbackground=[("focus", BG_INPUT)])
+        st.map("TEntry", bordercolor=[("focus", PRIMARY_GLOW)], fieldbackground=[("focus", BG_INPUT)])
 
         st.configure(
             "TCombobox",
             fieldbackground=BG_INPUT,
-            background=BG_ELEVATED,
-            foreground=TEXT_MAIN,
-            arrowcolor=ACCENT_SOFT,
-            bordercolor=BORDER,
-            lightcolor=BORDER,
-            darkcolor=BORDER,
+            background=SURFACE_CONTAINER_HIGH,
+            foreground=ON_SURFACE,
+            arrowcolor=ACCENT_LAVENDER,
+            bordercolor=OUTLINE,
+            lightcolor=OUTLINE,
+            darkcolor=OUTLINE,
             padding=4,
         )
         st.map(
             "TCombobox",
             fieldbackground=[("readonly", BG_INPUT)],
-            foreground=[("readonly", TEXT_MAIN)],
-            bordercolor=[("focus", ACCENT)],
+            foreground=[("readonly", ON_SURFACE)],
+            bordercolor=[("focus", PRIMARY_GLOW)],
             background=[("active", BG_HOVER)],
         )
 
         st.configure(
             "Treeview",
-            background=BG_CARD,
-            fieldbackground=BG_CARD,
-            foreground=TEXT_MAIN,
-            bordercolor=BORDER,
-            lightcolor=BORDER,
-            darkcolor=BORDER,
+            background=SURFACE_CONTAINER,
+            fieldbackground=SURFACE_CONTAINER,
+            foreground=ON_SURFACE,
+            bordercolor=OUTLINE_VARIANT,
+            lightcolor=OUTLINE_VARIANT,
+            darkcolor=OUTLINE_VARIANT,
             rowheight=30,
             font=(self.f_ui, 9),
         )
         st.map(
             "Treeview",
-            background=[("selected", BG_ACTIVE)],
-            foreground=[("selected", TEXT_MAIN)],
+            background=[("selected", PRIMARY_CONTAINER)],
+            foreground=[("selected", ON_PRIMARY_CONTAINER)],
         )
         st.configure(
             "Treeview.Heading",
-            background=BG_ELEVATED,
-            foreground=ACCENT_SOFT,
-            bordercolor=BORDER,
-            lightcolor=BG_ELEVATED,
-            darkcolor=BG_ELEVATED,
+            background=SURFACE_CONTAINER_HIGH,
+            foreground=ACCENT_LAVENDER,
+            bordercolor=OUTLINE_VARIANT,
+            lightcolor=SURFACE_CONTAINER_HIGH,
+            darkcolor=SURFACE_CONTAINER_HIGH,
             padding=(8, 6),
             font=(self.f_ui, 9, "bold"),
             relief="flat",
@@ -1886,13 +2286,13 @@ class App(tk.Tk):
 
         st.configure(
             "Vertical.TScrollbar",
-            background="#2a1a40",
-            troughcolor=BG_INPUT,
-            bordercolor=BG_INPUT,
-            arrowcolor=TEXT_DIM,
+            background="#352556",
+            troughcolor=SURFACE_CONTAINER_LOW,
+            bordercolor=SURFACE_CONTAINER_LOW,
+            arrowcolor=ON_SURFACE_VARIANT,
             relief="flat",
         )
-        st.map("Vertical.TScrollbar", background=[("active", ACCENT), ("pressed", ACCENT_HI)])
+        st.map("Vertical.TScrollbar", background=[("active", PRIMARY_GLOW), ("pressed", ACCENT_LAVENDER)])
 
     def _set_icon(self):
         try:
@@ -1912,7 +2312,6 @@ class App(tk.Tk):
         except Exception:
             pass
 
-    # ---- exit safety
     def _bind_exit_handlers(self):
         def _cleanup():
             try:
@@ -1938,8 +2337,8 @@ class App(tk.Tk):
     def _apply_dark_titlebar(self):
         apply_dark_titlebar(self)
 
-    # ---- helper builders
-    def _card(self, parent, bg=BG_CARD, border=BORDER, padx=12, pady=10):
+    # ---- shared UI builders
+    def _card(self, parent, bg=SURFACE_CONTAINER, border=OUTLINE_VARIANT, padx=14, pady=12):
         return tk.Frame(
             parent,
             bg=bg,
@@ -1947,310 +2346,568 @@ class App(tk.Tk):
             pady=pady,
             highlightthickness=1,
             highlightbackground=border,
+            highlightcolor=border,
         )
 
-    def _metric_tile(self, parent, title, accent=ACCENT_CYAN):
-        box = tk.Frame(parent, bg=BG_CARD, padx=12, pady=9,
-                       highlightthickness=1, highlightbackground=BORDER)
-        lbl_t = tk.Label(box, text=title.upper(), bg=BG_CARD, fg=TEXT_MUTED,
+    def _metric_tile(self, parent, title, accent=INFO):
+        box = self._card(parent, bg=SURFACE_CONTAINER, border=OUTLINE_VARIANT, padx=13, pady=10)
+        lbl_t = tk.Label(box, text=title.upper(), bg=SURFACE_CONTAINER, fg=ON_SURFACE_VARIANT,
                          font=(self.f_ui, 8, "bold"), anchor="w")
         lbl_t.pack(fill="x")
-        lbl_v = tk.Label(box, text="--", bg=BG_CARD, fg=accent,
+        lbl_v = tk.Label(box, text="--", bg=SURFACE_CONTAINER, fg=accent,
                          font=(self.f_mono, 19, "bold"), anchor="w")
         lbl_v.pack(fill="x", pady=(2, 0))
-        lbl_s = tk.Label(box, text="", bg=BG_CARD, fg=TEXT_DIM,
+        lbl_s = tk.Label(box, text="", bg=SURFACE_CONTAINER, fg=TEXT_MUTED,
                          font=(self.f_ui, 8), anchor="w")
-        lbl_s.pack(fill="x", pady=(1, 0))
+        lbl_s.pack(fill="x", pady=(2, 0))
         return box, lbl_v, lbl_s
 
     def _styled_listbox(self, parent, **kw):
-        lb = tk.Listbox(
+        return tk.Listbox(
             parent,
             bg=BG_INPUT,
-            fg=TEXT_MAIN,
-            selectbackground=BG_ACTIVE,
-            selectforeground=TEXT_MAIN,
+            fg=ON_SURFACE,
+            selectbackground=PRIMARY_CONTAINER,
+            selectforeground=ON_PRIMARY_CONTAINER,
             highlightthickness=1,
-            highlightbackground=BORDER,
-            highlightcolor=ACCENT,
+            highlightbackground=OUTLINE_VARIANT,
+            highlightcolor=PRIMARY_GLOW,
             relief="flat",
             activestyle="none",
             font=(self.f_mono, 9),
             **kw,
         )
-        return lb
 
+    def _page_heading(self, parent, title, subtitle):
+        hdr = tk.Frame(parent, bg=SURFACE)
+        hdr.pack(fill="x", pady=(0, 12))
+        tk.Label(hdr, text=title, bg=SURFACE, fg=ON_SURFACE,
+                 font=(self.f_ui, 17, "bold"), anchor="w").pack(anchor="w")
+        tk.Label(hdr, text=subtitle, bg=SURFACE, fg=ON_SURFACE_VARIANT,
+                 font=(self.f_ui, 9), anchor="w").pack(anchor="w", pady=(2, 0))
+        return hdr
+
+    # ========================================================================= SHELL (SIDEBAR + WORKSPACE)
     def _build_ui(self):
-        self._build_header()
-        nav_wrap = tk.Frame(self, bg=BG_DEEP)
-        nav_wrap.pack(fill="x", padx=14, pady=(8, 6))
-        self.nav_bar = PillNavBar(
-            nav_wrap,
-            [
-                ("diagnose", "Diagnose"),
-                ("fps", "FPS & Frame Time"),
-                ("fixes", "Fixes"),
-                ("live", "Live Boost"),
-                ("log", "Activity Log"),
-            ],
-            self._switch_tab,
-        )
-        self.nav_bar.pack(side="left")
+        self.grid_rowconfigure(0, weight=1)
+        self.grid_columnconfigure(0, weight=1)
 
-        self.tab_container = tk.Frame(self, bg=BG_DEEP)
-        self.tab_container.pack(fill="both", expand=True, padx=14, pady=(0, 6))
-        self.tab_container.grid_rowconfigure(0, weight=1)
-        self.tab_container.grid_columnconfigure(0, weight=1)
+        shell = tk.Frame(self, bg=SURFACE)
+        shell.grid(row=0, column=0, sticky="nsew")
+        shell.grid_rowconfigure(0, weight=1)
+        shell.grid_columnconfigure(1, weight=1)
 
-        self.tabs = {}
-        for key in ("diagnose", "fps", "fixes", "live", "log"):
-            f = tk.Frame(self.tab_container, bg=BG_DEEP)
-            self.tabs[key] = f
+        self._build_sidebar(shell)
+        self._build_workspace(shell)
+        self._build_footer(shell)
 
-        self._build_diag_tab()
-        self._build_fps_tab()
-        self._build_fixes_tab()
-        self._build_live_tab()
-        self._build_log_tab()
-        self._build_footer()
+        self._switch_page("home")
 
-        self._switch_tab("diagnose")
+    def _build_sidebar(self, parent):
+        sb = tk.Frame(parent, bg=SURFACE_CONTAINER_LOW, width=238,
+                      highlightthickness=1, highlightbackground=OUTLINE_VARIANT)
+        sb.grid(row=0, column=0, rowspan=2, sticky="nsw")
+        sb.grid_propagate(False)
+        sb.grid_rowconfigure(2, weight=1)
+        sb.grid_columnconfigure(0, weight=1)
 
-    # ---- brand header banner
-    def _build_header(self):
-        self.header_canvas = tk.Canvas(self, height=110, bg="#080413", highlightthickness=0, bd=0)
-        self.header_canvas.pack(fill="x", side="top")
-        self.header_canvas.bind("<Configure>", self._on_header_resize)
+        # Brand logo header
+        brand = tk.Frame(sb, bg=SURFACE_CONTAINER_LOW)
+        brand.grid(row=0, column=0, sticky="ew", padx=16, pady=(18, 16))
+        logo_shown = False
+        try:
+            lp = asset("logo_40.png")
+            if not lp.exists():
+                lp = asset("logo_64.png")
+            if lp.exists():
+                img = tk.PhotoImage(file=str(lp))
+                if img.width() > 38:
+                    step = max(1, img.width() // 36)
+                    img = img.subsample(step, step)
+                self._side_logo_img = img
+                tk.Label(brand, image=self._side_logo_img, bg=SURFACE_CONTAINER_LOW).pack(side="left", padx=(0, 10))
+                logo_shown = True
+        except Exception:
+            logo_shown = False
+        if not logo_shown:
+            tk.Label(brand, text="RS", bg=PRIMARY, fg=ON_PRIMARY, font=(self.f_ui, 12, "bold"),
+                     width=2, height=1, padx=4, pady=4).pack(side="left", padx=(0, 10))
+        bt = tk.Frame(brand, bg=SURFACE_CONTAINER_LOW)
+        bt.pack(side="left", fill="x", expand=True)
+        tk.Label(bt, text="Render Smooth", bg=SURFACE_CONTAINER_LOW, fg=ON_SURFACE,
+                 font=(self.f_ui, 12, "bold"), anchor="w").pack(anchor="w")
+        tk.Label(bt, text=f"v{VERSION}  ·  by {DEV}", bg=SURFACE_CONTAINER_LOW, fg=ACCENT_LAVENDER,
+                 font=(self.f_ui, 8), anchor="w").pack(anchor="w")
 
-        # Overlay widgets placed inside header_canvas
-        self.hdr_info = tk.Frame(self.header_canvas, bg="#080413")
-        self.hdr_title_row = tk.Frame(self.hdr_info, bg="#080413")
-        self.hdr_title_row.pack(anchor="w")
-        tk.Label(
-            self.hdr_title_row,
-            text="RENDER SMOOTH",
-            bg="#080413",
-            fg="#ffffff",
-            font=(self.f_ui, 17, "bold"),
-        ).pack(side="left")
-        ver_pill = tk.Label(
-            self.hdr_title_row,
-            text=f"  v{VERSION}  ",
-            bg=ACCENT,
-            fg="#ffffff",
-            font=(self.f_ui, 8, "bold"),
-            padx=6,
-            pady=1,
-        )
-        ver_pill.pack(side="left", padx=(10, 0))
-        tk.Label(
-            self.hdr_info,
-            text="GameLoop & MuMu Player Optimizer  ·  Live Boost  ·  PresentMon Frame-Time Panel",
-            bg="#080413",
-            fg="#c9b8e6",
-            font=(self.f_ui, 9),
-        ).pack(anchor="w", pady=(3, 0))
+        # Section label
+        tk.Label(sb, text="NAVIGATION", bg=SURFACE_CONTAINER_LOW, fg=TEXT_MUTED,
+                 font=(self.f_ui, 7, "bold"), anchor="w").grid(row=1, column=0, sticky="ew", padx=18, pady=(0, 6))
 
-        self.hdr_right = tk.Frame(self.header_canvas, bg="#080413")
-        self.admin_pill = tk.Label(
-            self.hdr_right,
-            text="",
-            bg="#160d26",
-            fg=COL_OK,
-            font=(self.f_ui, 8, "bold"),
-            padx=10,
-            pady=4,
-            highlightthickness=1,
-            highlightbackground="#332152",
-        )
-        self.admin_pill.pack(side="left", padx=(0, 8))
-        self.btn_admin = ttk.Button(
-            self.hdr_right,
-            text="Restart as Admin",
-            style="Accent.TButton",
-            command=self._admin,
-        )
-        self._update_admin_pill()
-        self._header_items = []
-        self.after(60, self._draw_header_banner)
+        # Main nav links
+        nav_wrap = tk.Frame(sb, bg=SURFACE_CONTAINER_LOW)
+        nav_wrap.grid(row=2, column=0, sticky="new", padx=10)
 
-    def _update_admin_pill(self):
+        main_nav = [
+            ("home",       "⌂", "Home"),
+            ("diagnose",   "◎", "Diagnose"),
+            ("fps",        "◈", "FPS & Frame Time"),
+            ("fixes",      "☑", "Fixes"),
+            ("live",       "⚡", "Live Boost"),
+            ("log",        "≡", "Activity Log"),
+        ]
+        for key, icon, label in main_nav:
+            item = SidebarNavItem(nav_wrap, key, icon, label, self._switch_page)
+            item.pack(fill="x", pady=2)
+            self.nav_items[key] = item
+
+        # PresentMon bundled badge card in sidebar
+        pm_box = self._card(nav_wrap, bg=SURFACE_CONTAINER, border=OUTLINE_VARIANT, padx=10, pady=8)
+        pm_box.pack(fill="x", pady=(16, 4))
+        self.sb_pm_title = tk.Label(pm_box, text="● PresentMon Bundled", bg=SURFACE_CONTAINER,
+                                    fg=ON_SUCCESS_CONTAINER, font=(self.f_ui, 8, "bold"), anchor="w")
+        self.sb_pm_title.pack(anchor="w")
+        self.sb_pm_sub = tk.Label(pm_box, text=f"Intel {BUNDLED_PM_VERSION} built-in · ready",
+                                  bg=SURFACE_CONTAINER, fg=ON_SURFACE_VARIANT, font=(self.f_ui, 8), anchor="w")
+        self.sb_pm_sub.pack(anchor="w", pady=(2, 0))
+
+        # Bottom section: Settings + Admin status + Developer credit
+        bot = tk.Frame(sb, bg=SURFACE_CONTAINER_LOW)
+        bot.grid(row=3, column=0, sticky="sew", padx=10, pady=(8, 14))
+
+        tk.Frame(bot, height=1, bg=OUTLINE_VARIANT).pack(fill="x", padx=6, pady=(0, 8))
+        set_item = SidebarNavItem(bot, "settings", "⚙", "Settings", self._switch_page)
+        set_item.pack(fill="x", pady=(0, 8))
+        self.nav_items["settings"] = set_item
+
+        self.sb_admin_card = self._card(bot, bg=SURFACE_CONTAINER, border=OUTLINE_VARIANT, padx=10, pady=8)
+        self.sb_admin_card.pack(fill="x", pady=(0, 8))
+        self.sb_admin_badge = StatusBadge(self.sb_admin_card, text="ADMINISTRATOR", tone="ok", font_size=7)
+        self.sb_admin_badge.pack(anchor="w")
+        self.sb_admin_note = tk.Label(self.sb_admin_card, text="Full privileges active.",
+                                      bg=SURFACE_CONTAINER, fg=ON_SURFACE_VARIANT,
+                                      font=(self.f_ui, 8), anchor="w", wraplength=185, justify="left")
+        self.sb_admin_note.pack(anchor="w", pady=(4, 0))
+        self.btn_admin = PrimaryButton(self.sb_admin_card, "Restart as Admin", self._admin, variant="primary", padx=10, pady=5)
+
+        cred = tk.Label(bot, text=f"{DEV}  ·  {HANDLE_TAG}", bg=SURFACE_CONTAINER_LOW, fg=ACCENT_LAVENDER,
+                        font=(self.f_ui, 8, "bold"), cursor="hand2")
+        cred.pack(anchor="w", padx=8)
+        cred.bind("<Button-1>", lambda _e: webbrowser.open(TELEGRAM_URL))
+
+        self._update_admin_sidebar()
+
+    def _update_admin_sidebar(self):
         if not IS_WIN:
-            self.admin_pill.config(text="NON-WINDOWS PREVIEW", fg=COL_WARN)
+            self.sb_admin_badge.set_status("NON-WINDOWS PREVIEW", "warn")
+            self.sb_admin_note.config(text="Windows 10/11 runtime preview.")
             self.btn_admin.pack_forget()
         elif is_admin():
-            self.admin_pill.config(text="ADMINISTRATOR", fg=COL_OK)
+            self.sb_admin_badge.set_status("● ADMINISTRATOR", "ok")
+            self.sb_admin_note.config(text="Full privileges active.")
             self.btn_admin.pack_forget()
         else:
-            self.admin_pill.config(text="LIMITED MODE", fg=COL_WARN)
+            self.sb_admin_badge.set_status("⚠ LIMITED MODE", "warn")
+            self.sb_admin_note.config(text="Restart as admin for Hyper-V & ETW capture.")
             if not self.btn_admin.winfo_ismapped():
-                self.btn_admin.pack(side="left")
+                self.btn_admin.pack(fill="x", pady=(6, 0))
 
-    def _on_header_resize(self, _e=None):
-        if self._banner_job:
-            try:
-                self.after_cancel(self._banner_job)
-            except Exception:
-                pass
-        self._banner_job = self.after(120, self._draw_header_banner)
+    def _build_workspace(self, parent):
+        self.workspace = tk.Frame(parent, bg=SURFACE)
+        self.workspace.grid(row=0, column=1, sticky="nsew", padx=(16, 16), pady=(14, 6))
+        self.workspace.grid_rowconfigure(0, weight=1)
+        self.workspace.grid_columnconfigure(0, weight=1)
 
-    def _draw_header_banner(self):
-        self._banner_job = None
-        c = self.header_canvas
+        self.pages = {}
+        self.scroll_pages = {}
+
+        # Page 1: HOME (Homepage!)
+        sp_home = ScrollablePage(self.workspace, SURFACE)
+        sp_home.grid(row=0, column=0, sticky="nsew")
+        self.pages["home"] = sp_home
+        self.scroll_pages["home"] = sp_home
+        self._build_home_page(sp_home.inner)
+
+        # Page 2: DIAGNOSE
+        p_diag = tk.Frame(self.workspace, bg=SURFACE)
+        p_diag.grid(row=0, column=0, sticky="nsew")
+        self.pages["diagnose"] = p_diag
+        self._build_diag_page(p_diag)
+
+        # Page 3: FPS & FRAME TIME (PresentMon bundled!)
+        p_fps = tk.Frame(self.workspace, bg=SURFACE)
+        p_fps.grid(row=0, column=0, sticky="nsew")
+        self.pages["fps"] = p_fps
+        self._build_fps_page(p_fps)
+
+        # Page 4: FIXES (100% working checkboxes + real-time Windows status!)
+        sp_fixes = ScrollablePage(self.workspace, SURFACE)
+        sp_fixes.grid(row=0, column=0, sticky="nsew")
+        self.pages["fixes"] = sp_fixes
+        self.scroll_pages["fixes"] = sp_fixes
+        self._build_fixes_page(sp_fixes.inner)
+
+        # Page 5: LIVE BOOST (100% working checkboxes + real-time working status!)
+        p_live = tk.Frame(self.workspace, bg=SURFACE)
+        p_live.grid(row=0, column=0, sticky="nsew")
+        self.pages["live"] = p_live
+        self._build_live_page(p_live)
+
+        # Page 6: ACTIVITY LOG
+        p_log = tk.Frame(self.workspace, bg=SURFACE)
+        p_log.grid(row=0, column=0, sticky="nsew")
+        self.pages["log"] = p_log
+        self._build_log_page(p_log)
+
+        # Page 7: SETTINGS & SUPPORT
+        sp_set = ScrollablePage(self.workspace, SURFACE)
+        sp_set.grid(row=0, column=0, sticky="nsew")
+        self.pages["settings"] = sp_set
+        self.scroll_pages["settings"] = sp_set
+        self._build_settings_page(sp_set.inner)
+
+    def _build_footer(self, parent):
+        foot = tk.Frame(parent, bg=SURFACE_CONTAINER_LOW, padx=16, pady=6,
+                        highlightthickness=1, highlightbackground=OUTLINE_VARIANT)
+        foot.grid(row=1, column=1, sticky="ew", padx=16, pady=(0, 10))
+        tk.Label(
+            foot,
+            text="SAFE BY DESIGN  ·  No DLL injection  ·  No render hooks  ·  No emulator memory/file edits  ·  Anti-cheat protected  ·  Bundled PresentMon  ·  All fixes reversible",
+            bg=SURFACE_CONTAINER_LOW,
+            fg=TEXT_MUTED,
+            font=(self.f_ui, 8),
+        ).pack(side="left")
+        self.foot_status = tk.Label(foot, text="Ready", bg=SURFACE_CONTAINER_LOW, fg=ON_SUCCESS_CONTAINER,
+                                    font=(self.f_ui, 8, "bold"))
+        self.foot_status.pack(side="right")
+
+    def _switch_page(self, key):
+        if key not in self.pages:
+            return
+        for k, item in self.nav_items.items():
+            item.set_active(k == key)
+        for k, page in self.pages.items():
+            if k == key:
+                page.grid()
+            else:
+                page.grid_remove()
+        if key in self.scroll_pages:
+            self.scroll_pages[key].bind_scroll_children()
+        if key == "home":
+            self.after(30, self._draw_home_health_bar)
+        elif key == "fps":
+            self.after(30, self._draw_fps_charts)
+        elif key == "live":
+            self.after(30, self._draw_live_chart)
+
+    # ========================================================================= PAGE 1: HOME (HOMEPAGE)
+    def _build_home_page(self, p):
+        p.grid_columnconfigure(0, weight=1)
+
+        # Hero Banner Card (Render Smooth 3.0 branding + Health Score)
+        hero = self._card(p, bg=SURFACE_CONTAINER, border=OUTLINE, padx=18, pady=14)
+        hero.grid(row=0, column=0, sticky="ew", pady=(0, 12))
+        hero.grid_columnconfigure(0, weight=1)
+
+        hleft = tk.Frame(hero, bg=SURFACE_CONTAINER)
+        hleft.grid(row=0, column=0, sticky="nsew", padx=(0, 14))
+        htop = tk.Frame(hleft, bg=SURFACE_CONTAINER)
+        htop.pack(anchor="w", fill="x")
+        tk.Label(htop, text="Render Smooth 3.0", bg=SURFACE_CONTAINER, fg=ON_SURFACE,
+                 font=(self.f_ui, 20, "bold")).pack(side="left")
+        StatusBadge(htop, text=f"v{VERSION}", tone="violet", font_size=8).pack(side="left", padx=(10, 6))
+        StatusBadge(htop, text="GameLoop + MuMu Player", tone="teal", font_size=8).pack(side="left", padx=(0, 6))
+        StatusBadge(htop, text=f"PresentMon {BUNDLED_PM_VERSION} Built-In", tone="ok", font_size=8).pack(side="left")
+
+        tk.Label(
+            hleft,
+            text="Optimize GameLoop & MuMu Player smoothness with live diagnostics, verified reversible fixes, Live Boost, and built-in PresentMon FPS & frame-time monitoring.",
+            bg=SURFACE_CONTAINER,
+            fg=ON_SURFACE_VARIANT,
+            font=(self.f_ui, 9),
+            anchor="w",
+            justify="left",
+            wraplength=660,
+        ).pack(anchor="w", pady=(6, 10))
+
+        qbar = tk.Frame(hleft, bg=SURFACE_CONTAINER)
+        qbar.pack(anchor="w")
+        PrimaryButton(qbar, "Run Diagnosis", self.run_diagnosis, variant="primary").pack(side="left", padx=(0, 8))
+        PrimaryButton(qbar, "Open Fixes", lambda: self._switch_page("fixes"), variant="ghost").pack(side="left", padx=(0, 8))
+        PrimaryButton(qbar, "FPS & Frame Time", lambda: self._switch_page("fps"), variant="teal").pack(side="left", padx=(0, 8))
+        PrimaryButton(qbar, "Live Boost", lambda: self._switch_page("live"), variant="ghost").pack(side="left")
+
+        # Right health score panel inside Hero
+        hright = self._card(hero, bg=SURFACE_CONTAINER_HIGH, border=OUTLINE, padx=16, pady=10)
+        hright.grid(row=0, column=1, sticky="ns")
+        tk.Label(hright, text="SYSTEM RENDER HEALTH", bg=SURFACE_CONTAINER_HIGH, fg=ACCENT_LAVENDER,
+                 font=(self.f_ui, 8, "bold")).pack(anchor="e")
+        self.home_health_val = tk.Label(hright, text="--%", bg=SURFACE_CONTAINER_HIGH, fg=SUCCESS,
+                                        font=(self.f_mono, 28, "bold"))
+        self.home_health_val.pack(anchor="e", pady=(2, 0))
+        self.home_health_sub = tk.Label(hright, text="Scanning Windows...", bg=SURFACE_CONTAINER_HIGH,
+                                        fg=ON_SURFACE_VARIANT, font=(self.f_ui, 8))
+        self.home_health_sub.pack(anchor="e")
+        self.home_health_bar = tk.Canvas(hright, width=160, height=7, bg=BG_INPUT, highlightthickness=0, bd=0)
+        self.home_health_bar.pack(fill="x", pady=(8, 0))
+
+        # Row 1: 4 Live Status Overview Cards
+        ov = tk.Frame(p, bg=SURFACE)
+        ov.grid(row=1, column=0, sticky="ew", pady=(0, 12))
+        for i in range(4):
+            ov.grid_columnconfigure(i, weight=1, uniform="home_ov")
+
+        # Card 1: Diagnostics
+        c1 = self._card(ov, bg=SURFACE_CONTAINER, border=OUTLINE_VARIANT, padx=13, pady=11)
+        c1.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
+        tk.Label(c1, text="DIAGNOSTICS", bg=SURFACE_CONTAINER, fg=ON_SURFACE_VARIANT,
+                 font=(self.f_ui, 8, "bold")).pack(anchor="w")
+        self.home_diag_val = tk.Label(c1, text="Scanning...", bg=SURFACE_CONTAINER, fg=INFO,
+                                      font=(self.f_ui, 13, "bold"), anchor="w")
+        self.home_diag_val.pack(anchor="w", pady=(4, 2))
+        self.home_diag_sub = tk.Label(c1, text="Checking PC & emulators", bg=SURFACE_CONTAINER,
+                                      fg=TEXT_MUTED, font=(self.f_ui, 8), anchor="w", wraplength=200, justify="left")
+        self.home_diag_sub.pack(anchor="w", pady=(0, 8))
+        PrimaryButton(c1, "View Diagnose →", lambda: self._switch_page("diagnose"), variant="ghost", padx=9, pady=4).pack(anchor="w")
+
+        # Card 2: Fixes Applied & Working
+        c2 = self._card(ov, bg=SURFACE_CONTAINER, border=OUTLINE_VARIANT, padx=13, pady=11)
+        c2.grid(row=0, column=1, sticky="nsew", padx=3)
+        tk.Label(c2, text="FIXES WORKING", bg=SURFACE_CONTAINER, fg=ON_SURFACE_VARIANT,
+                 font=(self.f_ui, 8, "bold")).pack(anchor="w")
+        self.home_fixes_val = tk.Label(c2, text="0 / 6 Active", bg=SURFACE_CONTAINER, fg=SUCCESS,
+                                       font=(self.f_mono, 15, "bold"), anchor="w")
+        self.home_fixes_val.pack(anchor="w", pady=(4, 2))
+        self.home_fixes_sub = tk.Label(c2, text="Checking live Windows state...", bg=SURFACE_CONTAINER,
+                                       fg=TEXT_MUTED, font=(self.f_ui, 8), anchor="w", wraplength=200, justify="left")
+        self.home_fixes_sub.pack(anchor="w", pady=(0, 8))
+        PrimaryButton(c2, "Manage Fixes →", lambda: self._switch_page("fixes"), variant="ghost", padx=9, pady=4).pack(anchor="w")
+
+        # Card 3: Live Boost
+        c3 = self._card(ov, bg=SURFACE_CONTAINER, border=OUTLINE_VARIANT, padx=13, pady=11)
+        c3.grid(row=0, column=2, sticky="nsew", padx=3)
+        tk.Label(c3, text="LIVE BOOST", bg=SURFACE_CONTAINER, fg=ON_SURFACE_VARIANT,
+                 font=(self.f_ui, 8, "bold")).pack(anchor="w")
+        self.home_boost_val = tk.Label(c3, text="Standby", bg=SURFACE_CONTAINER, fg=ACCENT_LAVENDER,
+                                       font=(self.f_ui, 13, "bold"), anchor="w")
+        self.home_boost_val.pack(anchor="w", pady=(4, 2))
+        self.home_boost_sub = tk.Label(c3, text="Ready to boost GameLoop / MuMu", bg=SURFACE_CONTAINER,
+                                       fg=TEXT_MUTED, font=(self.f_ui, 8), anchor="w", wraplength=200, justify="left")
+        self.home_boost_sub.pack(anchor="w", pady=(0, 8))
+        self.home_boost_btn = PrimaryButton(c3, "Start Live Boost", self.toggle_live, variant="primary", padx=9, pady=4)
+        self.home_boost_btn.pack(anchor="w")
+
+        # Card 4: PresentMon FPS
+        c4 = self._card(ov, bg=SURFACE_CONTAINER, border=OUTLINE_VARIANT, padx=13, pady=11)
+        c4.grid(row=0, column=3, sticky="nsew", padx=(6, 0))
+        tk.Label(c4, text="PRESENTMON FPS", bg=SURFACE_CONTAINER, fg=ON_SURFACE_VARIANT,
+                 font=(self.f_ui, 8, "bold")).pack(anchor="w")
+        self.home_pm_val = tk.Label(c4, text="Bundled · Ready" if self.pm_path else "Not Found",
+                                    bg=SURFACE_CONTAINER, fg=INFO if self.pm_path else WARNING,
+                                    font=(self.f_ui, 13, "bold"), anchor="w")
+        self.home_pm_val.pack(anchor="w", pady=(4, 2))
+        self.home_pm_sub = tk.Label(c4, text=f"Intel PresentMon {BUNDLED_PM_VERSION} inside exe",
+                                    bg=SURFACE_CONTAINER, fg=TEXT_MUTED, font=(self.f_ui, 8),
+                                    anchor="w", wraplength=200, justify="left")
+        self.home_pm_sub.pack(anchor="w", pady=(0, 8))
+        self.home_pm_btn = PrimaryButton(c4, "Start FPS Monitor", self.toggle_pm, variant="teal", padx=9, pady=4)
+        self.home_pm_btn.pack(anchor="w")
+
+        # Row 2: Interactive Quick Controls Card (WORKING CHECKBOXES + LIVE STATUS INDICATORS!)
+        qcard = self._card(p, bg=SURFACE_CONTAINER, border=OUTLINE, padx=16, pady=13)
+        qcard.grid(row=2, column=0, sticky="ew", pady=(0, 12))
+        qcard.grid_columnconfigure(0, weight=1)
+        qcard.grid_columnconfigure(1, weight=1)
+
+        qhdr = tk.Frame(qcard, bg=SURFACE_CONTAINER)
+        qhdr.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 10))
+        tk.Label(qhdr, text="Quick Controls  —  Working Checkboxes & Live Status",
+                 bg=SURFACE_CONTAINER, fg=ON_SURFACE, font=(self.f_ui, 11, "bold")).pack(side="left")
+        StatusBadge(qhdr, text="CLICK ANY CHECKBOX TO APPLY & VERIFY", tone="violet", font_size=7).pack(side="right")
+
+        # Left column: System Fix quick checkboxes (synced with live Windows state!)
+        ql = self._card(qcard, bg=SURFACE_CONTAINER_HIGH, border=OUTLINE_VARIANT, padx=12, pady=10)
+        ql.grid(row=1, column=0, sticky="nsew", padx=(0, 6))
+        tk.Label(ql, text="SYSTEM & EMULATOR FIXES (REVERSIBLE)", bg=SURFACE_CONTAINER_HIGH,
+                 fg=ACCENT_LAVENDER, font=(self.f_ui, 8, "bold")).pack(anchor="w", pady=(0, 8))
+
+        home_fix_items = [
+            ("power",    "High Performance Power Plan"),
+            ("fso",      "Disable Fullscreen Optimizations"),
+            ("gpu_pref", "Force High-Performance GPU"),
+            ("gamedvr",  "Disable Game Bar Background Capture"),
+        ]
+        for fkey, flabel in home_fix_items:
+            cb = SmoothCheckBox(
+                ql,
+                text=flabel,
+                checked=False,
+                command=lambda val, k=fkey: self._on_home_fix_toggle(k, val),
+                bg=SURFACE_CONTAINER_HIGH,
+                font_size=9,
+                show_status=True,
+                initial_status="CHECKING...",
+                initial_tone="muted",
+            )
+            cb.pack(fill="x", pady=4)
+            self.home_fix_cbs[fkey] = cb
+
+        # Right column: Live runtime toggles (Live Boost, PresentMon, Auto-Start!)
+        qr = self._card(qcard, bg=SURFACE_CONTAINER_HIGH, border=OUTLINE_VARIANT, padx=12, pady=10)
+        qr.grid(row=1, column=1, sticky="nsew", padx=(6, 0))
+        tk.Label(qr, text="LIVE OPTIMIZER & BUNDLED PRESENTMON", bg=SURFACE_CONTAINER_HIGH,
+                 fg=ON_SECONDARY_CONTAINER, font=(self.f_ui, 8, "bold")).pack(anchor="w", pady=(0, 8))
+
+        self.home_cb_boost = SmoothCheckBox(
+            qr,
+            text="Live Boost (High Priority + No EcoQoS)",
+            checked=False,
+            command=self._on_home_boost_toggle,
+            bg=SURFACE_CONTAINER_HIGH,
+            font_size=9,
+            show_status=True,
+            initial_status="OFF",
+            initial_tone="muted",
+        )
+        self.home_cb_boost.pack(fill="x", pady=4)
+
+        self.home_cb_pm = SmoothCheckBox(
+            qr,
+            text="PresentMon Live FPS & Frame-Time Monitor",
+            checked=False,
+            command=self._on_home_pm_toggle,
+            bg=SURFACE_CONTAINER_HIGH,
+            font_size=9,
+            show_status=True,
+            initial_status="BUNDLED · READY" if self.pm_path else "NOT FOUND",
+            initial_tone="ok" if self.pm_path else "warn",
+        )
+        self.home_cb_pm.pack(fill="x", pady=4)
+
+        self.home_cb_auto = SmoothCheckBox(
+            qr,
+            text="Auto-Start Live Boost with Emulator",
+            checked=bool(self.cfg.get("auto_boost", False)),
+            command=self._on_auto_boost_toggle,
+            bg=SURFACE_CONTAINER_HIGH,
+            font_size=9,
+            show_status=True,
+            initial_status="WORKING · ARMED" if self.cfg.get("auto_boost", False) else "OFF",
+            initial_tone="ok" if self.cfg.get("auto_boost", False) else "muted",
+        )
+        self.home_cb_auto.pack(fill="x", pady=4)
+
+        self.home_cb_lower = SmoothCheckBox(
+            qr,
+            text="Lower Competing Background Apps (>8% CPU)",
+            checked=bool(self.cfg.get("lower", False)),
+            command=self._on_lower_bg_toggle,
+            bg=SURFACE_CONTAINER_HIGH,
+            font_size=9,
+            show_status=True,
+            initial_status="ARMED · READY" if self.cfg.get("lower", False) else "OFF",
+            initial_tone="violet" if self.cfg.get("lower", False) else "muted",
+        )
+        self.home_cb_lower.pack(fill="x", pady=4)
+
+        # Row 3: Live Telemetry & System Snapshot Strip
+        snap = self._card(p, bg=SURFACE_CONTAINER, border=OUTLINE_VARIANT, padx=14, pady=10)
+        snap.grid(row=3, column=0, sticky="ew", pady=(0, 4))
+        sh = tk.Frame(snap, bg=SURFACE_CONTAINER)
+        sh.pack(fill="x")
+        tk.Label(sh, text="LIVE STATUS SNAPSHOT", bg=SURFACE_CONTAINER, fg=ACCENT_LAVENDER,
+                 font=(self.f_ui, 8, "bold")).pack(side="left")
+        self.home_snap_txt = tk.Label(
+            sh,
+            text="System CPU: --%   ·   RAM: --%   ·   Engine: none   ·   PresentMon: Ready (Bundled)   ·   Fixes Working: 0/6",
+            bg=SURFACE_CONTAINER,
+            fg=ON_SURFACE,
+            font=(self.f_mono, 9),
+        )
+        self.home_snap_txt.pack(side="right")
+
+    def _draw_home_health_bar(self):
+        c = self.home_health_bar
         w = c.winfo_width()
-        h = 110
-        if w < 200:
+        if w < 20:
             return
         c.delete("all")
+        col = SUCCESS if self._health_score >= 80 else (WARNING if self._health_score >= 55 else ERROR)
+        c.create_rectangle(0, 0, w, 7, fill=BG_INPUT, outline="")
+        fw = int(w * (self._health_score / 100.0))
+        if fw > 2:
+            c.create_rectangle(0, 0, fw, 7, fill=col, outline="")
 
-        # Start with seamless obsidian background
-        c.create_rectangle(0, 0, w, h, fill="#080413", outline="")
-        c.create_line(0, h - 2, w, h - 2, fill="#7c3aed", width=2)
-
-        left_p = asset("header_left.png")
-        right_p = asset("header_right.png")
-        strip_p = asset("header_banner_strip.png")
-        orig_banner = asset("header banner.png")
-        drawn_left = False
-        try:
-            if left_p.exists() and right_p.exists() and w >= 740:
-                if self._header_left_img is None:
-                    self._header_left_img = tk.PhotoImage(file=str(left_p))
-                if self._header_right_img is None:
-                    self._header_right_img = tk.PhotoImage(file=str(right_p))
-                c.create_image(0, 0, anchor="nw", image=self._header_left_img)
-                c.create_image(w, 0, anchor="ne", image=self._header_right_img)
-                drawn_left = True
-            elif strip_p.exists():
-                if self._banner_strip_photo is None:
-                    self._banner_strip_photo = tk.PhotoImage(file=str(strip_p))
-                c.create_image(0, 0, anchor="nw", image=self._banner_strip_photo)
-                drawn_left = True
-            elif orig_banner.exists():
-                if self._banner_strip_photo is None:
-                    src = tk.PhotoImage(file=str(orig_banner))
-                    step = max(1, src.height() // h)
-                    self._banner_strip_photo = src.subsample(step, step)
-                c.create_image(w, 0, anchor="ne", image=self._banner_strip_photo)
-            else:
-                logo_p = asset("logo_64.png")
-                if logo_p.exists():
-                    if self._header_logo_img is None:
-                        self._header_logo_img = tk.PhotoImage(file=str(logo_p))
-                    c.create_image(38, h // 2, anchor="w", image=self._header_logo_img)
-                    drawn_left = True
-        except Exception:
-            drawn_left = False
-
-        text_x = 128 if drawn_left else 24
-        lbl_bg = "#080413"
-        self.hdr_info.config(bg=lbl_bg)
-        self.hdr_title_row.config(bg=lbl_bg)
-        for child in self.hdr_title_row.winfo_children():
-            if child.cget("text") != f"  v{VERSION}  ":
-                child.config(bg=lbl_bg)
-        for child in self.hdr_info.winfo_children():
-            if isinstance(child, tk.Label):
-                child.config(bg=lbl_bg)
-        self.hdr_right.config(bg=lbl_bg)
-        self.admin_pill.config(bg="#140b24")
-
-        c.create_window(text_x, h // 2, anchor="w", window=self.hdr_info)
-        c.create_window(w - 18, h // 2, anchor="e", window=self.hdr_right)
-
-    def _switch_tab(self, key):
-        if key not in self.tabs:
-            return
-        self.nav_bar.select(key, notify=False)
-        for k, frame in self.tabs.items():
-            if k == key:
-                frame.grid(row=0, column=0, sticky="nsew")
-            else:
-                frame.grid_remove()
-        if key == "diagnose":
-            self.after(40, self._draw_health_bar)
-        elif key == "fps":
-            self.after(40, self._draw_fps_charts)
-        elif key == "live":
-            self.after(40, self._draw_live_chart)
-
-    # ========================================================================= TAB 1: DIAGNOSE
-    def _build_diag_tab(self):
-        p = self.tabs["diagnose"]
+    # ========================================================================= PAGE 2: DIAGNOSE
+    def _build_diag_page(self, p):
         for c in range(4):
             p.grid_columnconfigure(c, weight=1, uniform="diag_top")
         p.grid_rowconfigure(2, weight=1)
 
-        # Row 0: 4 summary metric tiles
-        self.card_health = self._card(p)
-        self.card_health.grid(row=0, column=0, sticky="nsew", padx=(0, 8), pady=(0, 8))
-        tk.Label(self.card_health, text="RENDER HEALTH", bg=BG_CARD, fg=TEXT_MUTED,
+        hdr = tk.Frame(p, bg=SURFACE)
+        hdr.grid(row=0, column=0, columnspan=4, sticky="ew", pady=(0, 10))
+        hleft = tk.Frame(hdr, bg=SURFACE)
+        hleft.pack(side="left")
+        tk.Label(hleft, text="Diagnose", bg=SURFACE, fg=ON_SURFACE, font=(self.f_ui, 17, "bold")).pack(anchor="w")
+        tk.Label(hleft, text="Inspect Windows settings, virtualization, GPUs, power plan & GameLoop / MuMu executables.",
+                 bg=SURFACE, fg=ON_SURFACE_VARIANT, font=(self.f_ui, 9)).pack(anchor="w")
+
+        acts = tk.Frame(hdr, bg=SURFACE)
+        acts.pack(side="right")
+        PrimaryButton(acts, "Run Diagnosis", self.run_diagnosis, variant="primary").pack(side="left", padx=(0, 8))
+        PrimaryButton(acts, "Export Report", self.export_report, variant="ghost").pack(side="left")
+
+        # Row 1: 4 summary cards
+        row1 = tk.Frame(p, bg=SURFACE)
+        row1.grid(row=1, column=0, columnspan=4, sticky="ew", pady=(0, 10))
+        for i in range(4):
+            row1.grid_columnconfigure(i, weight=1, uniform="diag_m")
+
+        c_bad, self.diag_bad_val, self.diag_bad_sub = self._metric_tile(row1, "Critical Issues", ERROR)
+        c_bad.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
+        self.diag_bad_val.config(text="0")
+        self.diag_bad_sub.config(text="Need immediate attention")
+
+        c_warn, self.diag_warn_val, self.diag_warn_sub = self._metric_tile(row1, "Warnings", WARNING)
+        c_warn.grid(row=0, column=1, sticky="nsew", padx=3)
+        self.diag_warn_val.config(text="0")
+        self.diag_warn_sub.config(text="Recommended tweaks")
+
+        c_ok, self.diag_ok_val, self.diag_ok_sub = self._metric_tile(row1, "Passed Checks", SUCCESS)
+        c_ok.grid(row=0, column=2, sticky="nsew", padx=3)
+        self.diag_ok_val.config(text="0")
+        self.diag_ok_sub.config(text="Healthy settings")
+
+        c_hlth = self._card(row1, bg=SURFACE_CONTAINER, border=OUTLINE, padx=13, pady=10)
+        c_hlth.grid(row=0, column=3, sticky="nsew", padx=(6, 0))
+        tk.Label(c_hlth, text="HEALTH SCORE", bg=SURFACE_CONTAINER, fg=ACCENT_LAVENDER,
                  font=(self.f_ui, 8, "bold")).pack(anchor="w")
-        self.health_val = tk.Label(self.card_health, text="--%", bg=BG_CARD, fg=ACCENT_SOFT,
-                                   font=(self.f_mono, 20, "bold"))
+        self.health_val = tk.Label(c_hlth, text="--%", bg=SURFACE_CONTAINER, fg=SUCCESS,
+                                   font=(self.f_mono, 19, "bold"))
         self.health_val.pack(anchor="w", pady=(2, 2))
-        self.health_sub = tk.Label(self.card_health, text="Scanning system...", bg=BG_CARD, fg=TEXT_DIM,
+        self.health_sub = tk.Label(c_hlth, text="Scanning...", bg=SURFACE_CONTAINER, fg=ON_SURFACE_VARIANT,
                                    font=(self.f_ui, 8))
         self.health_sub.pack(anchor="w")
-        self.health_bar = tk.Canvas(self.card_health, height=6, bg=BG_INPUT, highlightthickness=0, bd=0)
+        self.health_bar = tk.Canvas(c_hlth, height=6, bg=BG_INPUT, highlightthickness=0, bd=0)
         self.health_bar.pack(fill="x", pady=(6, 0))
 
-        self.card_emu, self.diag_emu_val, self.diag_emu_sub = self._metric_tile(p, "Emulators Detected", ACCENT_HI)
-        self.card_emu.grid(row=0, column=1, sticky="nsew", padx=4, pady=(0, 8))
-        self.diag_emu_val.config(text="...")
-        self.diag_emu_sub.config(text="GameLoop & MuMu Player")
-
-        self.card_boost_sum, self.diag_boost_val, self.diag_boost_sub = self._metric_tile(p, "Live Boost", COL_OK)
-        self.card_boost_sum.grid(row=0, column=2, sticky="nsew", padx=4, pady=(0, 8))
-        self.diag_boost_val.config(text="Standby")
-        self.diag_boost_sub.config(text="Ready when you play")
-
-        self.card_pm_sum, self.diag_pm_val, self.diag_pm_sub = self._metric_tile(p, "PresentMon FPS", ACCENT_CYAN)
-        self.card_pm_sum.grid(row=0, column=3, sticky="nsew", padx=(8, 0), pady=(0, 8))
-        self.diag_pm_val.config(text="Ready" if self.pm_path else "Setup")
-        self.diag_pm_sub.config(text="Open FPS tab to monitor")
-
-        # Row 1: Action bar
-        bar = tk.Frame(p, bg=BG_DEEP)
-        bar.grid(row=1, column=0, columnspan=4, sticky="ew", pady=(2, 8))
-        ttk.Button(bar, text="Run Diagnosis", style="Accent.TButton", command=self.run_diagnosis).pack(side="left")
-        ttk.Button(bar, text="Export Report", command=self.export_report).pack(side="left", padx=8)
-
-        # Filter pills
-        flt = tk.Frame(bar, bg=BG_DEEP)
-        flt.pack(side="left", padx=8)
+        # Row 2: Filter pills + Findings list + Detail card
+        flt_bar = tk.Frame(p, bg=SURFACE)
+        flt_bar.grid(row=2, column=0, columnspan=4, sticky="new", pady=(0, 8))
         self._diag_flt_btns = {}
-        for fk, fl in (("all", "All"), ("issues", "Issues"), ("ok", "Passed")):
-            b = tk.Button(
-                flt,
-                text=fl,
-                command=lambda k=fk: self._set_diag_filter(k),
-                bg=BG_ACTIVE if fk == "all" else BG_ELEVATED,
-                fg=TEXT_MAIN if fk == "all" else TEXT_DIM,
-                activebackground=BG_HOVER,
-                activeforeground=TEXT_MAIN,
-                relief="flat",
-                bd=0,
-                padx=11,
-                pady=4,
-                cursor="hand2",
-                highlightthickness=1,
-                highlightbackground=BORDER_HI if fk == "all" else BORDER,
-                font=(self.f_ui, 9, "bold"),
-            )
-            b.pack(side="left", padx=3)
-            self._diag_flt_btns[fk] = b
-
-        self.diag_status = tk.Label(bar, text="Ready", bg=BG_DEEP, fg=TEXT_DIM, font=(self.f_ui, 9))
+        for fk, fl in (("all", "All Checks"), ("issues", "Issues Only"), ("ok", "Passed Only")):
+            btn = PrimaryButton(flt_bar, fl, lambda k=fk: self._set_diag_filter(k),
+                                variant="primary" if fk == "all" else "ghost", padx=11, pady=5)
+            btn.pack(side="left", padx=(0, 6))
+            self._diag_flt_btns[fk] = btn
+        self.diag_status = tk.Label(flt_bar, text="Ready", bg=SURFACE, fg=ON_SURFACE_VARIANT, font=(self.f_ui, 9))
         self.diag_status.pack(side="right")
 
-        # Row 2: Findings Treeview + optional brand card column
-        body = tk.Frame(p, bg=BG_DEEP)
-        body.grid(row=2, column=0, columnspan=4, sticky="nsew")
+        body = tk.Frame(p, bg=SURFACE)
+        body.grid(row=3, column=0, columnspan=4, sticky="nsew")
         body.grid_rowconfigure(0, weight=1)
         body.grid_columnconfigure(0, weight=1)
 
-        tbox = self._card(body, padx=1, pady=1)
+        tbox = self._card(body, bg=SURFACE_CONTAINER, border=OUTLINE_VARIANT, padx=1, pady=1)
         tbox.grid(row=0, column=0, sticky="nsew")
         tbox.grid_rowconfigure(0, weight=1)
         tbox.grid_columnconfigure(0, weight=1)
@@ -2260,9 +2917,9 @@ class App(tk.Tk):
         self.tree.heading("sev", text="Status")
         self.tree.heading("title", text="Check")
         self.tree.heading("detail", text="Details & Recommended Action")
-        self.tree.column("sev", width=88, minwidth=74, anchor="center", stretch=False)
-        self.tree.column("title", width=225, minwidth=150, anchor="w", stretch=False)
-        self.tree.column("detail", width=620, minwidth=240, anchor="w", stretch=True)
+        self.tree.column("sev", width=86, minwidth=74, anchor="center", stretch=False)
+        self.tree.column("title", width=220, minwidth=150, anchor="w", stretch=False)
+        self.tree.column("detail", width=640, minwidth=240, anchor="w", stretch=True)
         for s, col in SEV_COLORS.items():
             self.tree.tag_configure(s, foreground=col)
         sb = ttk.Scrollbar(tbox, orient="vertical", command=self.tree.yview)
@@ -2272,30 +2929,27 @@ class App(tk.Tk):
         self.tree.bind("<<TreeviewSelect>>", self._on_diag_select)
         self.tree.bind("<Double-1>", lambda _e: self._fix_selected())
 
-        # Row 3: Detail preview strip + quick banner strip
-        det = self._card(p, padx=12, pady=8)
-        det.grid(row=3, column=0, columnspan=4, sticky="ew", pady=(8, 0))
+        det = self._card(p, bg=SURFACE_CONTAINER, border=OUTLINE_VARIANT, padx=14, pady=9)
+        det.grid(row=4, column=0, columnspan=4, sticky="ew", pady=(8, 0))
+        det.grid_columnconfigure(0, weight=1)
         self.diag_detail = tk.Label(
             det,
-            text="Click a row to read full details. Double-click any finding marked [fix: ...] to apply it (backed up & reversible).",
-            bg=BG_CARD,
-            fg=TEXT_DIM,
+            text="Click any check for details. Double-click any row with an available fix to apply it immediately (backed up & reversible).",
+            bg=SURFACE_CONTAINER,
+            fg=ON_SURFACE_VARIANT,
             font=(self.f_ui, 9),
             anchor="w",
             justify="left",
-            wraplength=980,
+            wraplength=780,
         )
-        self.diag_detail.pack(fill="x")
+        self.diag_detail.grid(row=0, column=0, sticky="ew")
+        self.btn_diag_fix = PrimaryButton(det, "Apply Highlighted Fix", self._fix_selected, variant="primary", padx=12, pady=5)
+        self.btn_diag_fix.grid(row=0, column=1, sticky="e", padx=(10, 0))
 
     def _set_diag_filter(self, key):
         self.diag_filter = key
         for fk, btn in self._diag_flt_btns.items():
-            active = (fk == key)
-            btn.config(
-                bg=BG_ACTIVE if active else BG_ELEVATED,
-                fg=TEXT_MAIN if active else TEXT_DIM,
-                highlightbackground=BORDER_HI if active else BORDER,
-            )
+            btn.config(variant="primary" if fk == key else "ghost")
         self._populate_diag_tree()
 
     def _populate_diag_tree(self):
@@ -2306,7 +2960,15 @@ class App(tk.Tk):
                 continue
             if self.diag_filter == "ok" and sev != "OK":
                 continue
-            d = f["detail"] + (f"   [fix: {FIXES[f['fix']][0]}]" if f.get("fix") and f["fix"] in FIXES else "")
+            applied_tag = ""
+            fx = f.get("fix")
+            if fx and fx in FIXES:
+                st = self.fix_status_map.get(fx)
+                if st and st[0]:
+                    applied_tag = "   [● APPLIED & WORKING]"
+                else:
+                    applied_tag = "   [double-click to fix]"
+            d = f["detail"] + applied_tag
             short_d = d if len(d) <= 135 else d[:132] + "..."
             self.tree.insert("", "end", iid=str(i), values=(sev, f["title"], short_d), tags=(sev,))
 
@@ -2317,522 +2979,697 @@ class App(tk.Tk):
         idx = int(sel[0])
         if 0 <= idx < len(self.findings):
             f = self.findings[idx]
-            extra_txt = f"  →  Double-click to apply fix: {FIXES[f['fix']][0]}" if f.get("fix") in FIXES else ""
-            self.diag_detail.config(text=f"{f['title']}: {f['detail']}{extra_txt}")
+            fx = f.get("fix")
+            if fx and fx in FIXES:
+                st = self.fix_status_map.get(fx)
+                st_txt = f"  (Status: {st[1]})" if st else ""
+                self.diag_detail.config(text=f"{f['title']}: {f['detail']}{st_txt}")
+                self.btn_diag_fix.config(text=f"Apply Fix: {FIXES[fx][0][:22]}", state="normal")
+            else:
+                self.diag_detail.config(text=f"{f['title']}: {f['detail']}")
+                self.btn_diag_fix.config(text="No Quick Fix Needed", state="disabled")
 
     def _draw_health_bar(self):
         c = self.health_bar
         w = c.winfo_width()
-        h = 6
         if w < 20:
             return
         c.delete("all")
-        score = getattr(self, "_health_score", 0)
-        col = COL_OK if score >= 80 else (COL_WARN if score >= 55 else COL_BAD)
-        c.create_rectangle(0, 0, w, h, fill=BG_INPUT, outline="")
-        fw = int(w * (score / 100.0))
+        col = SUCCESS if self._health_score >= 80 else (WARNING if self._health_score >= 55 else ERROR)
+        c.create_rectangle(0, 0, w, 6, fill=BG_INPUT, outline="")
+        fw = int(w * (self._health_score / 100.0))
         if fw > 2:
-            c.create_rectangle(0, 0, fw, h, fill=col, outline="")
+            c.create_rectangle(0, 0, fw, 6, fill=col, outline="")
+        self._draw_home_health_bar()
 
-    # ========================================================================= TAB 2: FPS & FRAME TIME (PresentMon)
-    def _build_fps_tab(self):
-        p = self.tabs["fps"]
+    # ========================================================================= PAGE 3: FPS & FRAME TIME (BUNDLED PRESENTMON)
+    def _build_fps_page(self, p):
         p.grid_columnconfigure(0, weight=1)
-        p.grid_rowconfigure(2, weight=1)
+        p.grid_rowconfigure(3, weight=1)
 
-        # Row 0: PresentMon Control Card
-        ctrl = self._card(p, padx=12, pady=10)
-        ctrl.grid(row=0, column=0, sticky="ew", pady=(0, 8))
-        ctrl.grid_columnconfigure(4, weight=1)
+        hdr = tk.Frame(p, bg=SURFACE)
+        hdr.grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        hleft = tk.Frame(hdr, bg=SURFACE)
+        hleft.pack(side="left")
+        tk.Label(hleft, text="FPS & Frame Time", bg=SURFACE, fg=ON_SURFACE, font=(self.f_ui, 17, "bold")).pack(anchor="w")
+        tk.Label(hleft, text=f"Intel PresentMon {BUNDLED_PM_VERSION} is BUNDLED inside RenderSmooth.exe — works immediately with zero download.",
+                 bg=SURFACE, fg=ON_SURFACE_VARIANT, font=(self.f_ui, 9)).pack(anchor="w")
 
-        self.pm_pill = tk.Label(
+        # Control card with interactive working checkbox + target dropdown
+        ctrl = self._card(p, bg=SURFACE_CONTAINER, border=OUTLINE, padx=14, pady=10)
+        ctrl.grid(row=1, column=0, sticky="ew", pady=(0, 8))
+        ctrl.grid_columnconfigure(1, weight=1)
+
+        self.pm_cb = SmoothCheckBox(
             ctrl,
-            text="PRESENTMON READY" if self.pm_path else "PRESENTMON NOT FOUND",
-            bg="#12243a" if self.pm_path else "#2b2112",
-            fg=ACCENT_CYAN if self.pm_path else COL_WARN,
-            font=(self.f_ui, 8, "bold"),
-            padx=10,
-            pady=5,
-            highlightthickness=1,
-            highlightbackground="#23466b" if self.pm_path else "#5c4519",
+            text="PresentMon FPS & Frame-Time Capture",
+            checked=False,
+            command=self._on_pm_cb_toggle,
+            bg=SURFACE_CONTAINER,
+            font_size=9,
+            show_status=True,
+            initial_status="BUNDLED · READY" if self.pm_path else "NOT FOUND",
+            initial_tone="ok" if self.pm_path else "warn",
         )
-        self.pm_pill.grid(row=0, column=0, padx=(0, 10), sticky="w")
+        self.pm_cb.grid(row=0, column=0, padx=(0, 14), sticky="w")
 
-        tk.Label(ctrl, text="Target:", bg=BG_CARD, fg=TEXT_DIM, font=(self.f_ui, 9, "bold")).grid(
-            row=0, column=1, padx=(0, 6)
-        )
-        self.pm_target_var = tk.StringVar(value="Auto (detected emulator engines)")
+        trow = tk.Frame(ctrl, bg=SURFACE_CONTAINER)
+        trow.grid(row=0, column=1, sticky="e")
+        tk.Label(trow, text="Target:", bg=SURFACE_CONTAINER, fg=ON_SURFACE_VARIANT, font=(self.f_ui, 9, "bold")).pack(side="left", padx=(0, 6))
+        self.pm_target_var = tk.StringVar(value="Auto (emulators, fallback to active app)")
         self.pm_target_cb = ttk.Combobox(
-            ctrl,
+            trow,
             textvariable=self.pm_target_var,
             state="readonly",
-            width=36,
-            values=("Auto (detected emulator engines)", "All visible presents"),
+            width=35,
+            values=("Auto (emulators, fallback to active app)", "Auto (GameLoop / MuMu engines only)", "All visible presents"),
         )
-        self.pm_target_cb.grid(row=0, column=2, padx=(0, 6), sticky="w")
-        ttk.Button(ctrl, text="Refresh", command=self._refresh_target_procs).grid(row=0, column=3, padx=(0, 10))
-
-        self.btn_pm_toggle = ttk.Button(
-            ctrl, text="Start FPS Monitor", style="Accent.TButton", command=self.toggle_pm
-        )
-        self.btn_pm_toggle.grid(row=0, column=4, sticky="w")
-        self.btn_pm_export = ttk.Button(ctrl, text="Export CSV", command=self.export_pm_csv)
-        self.btn_pm_export.grid(row=0, column=5, sticky="e")
+        self.pm_target_cb.pack(side="left", padx=(0, 6))
+        PrimaryButton(trow, "Refresh", self._refresh_target_procs, variant="ghost", padx=9, pady=5).pack(side="left", padx=(0, 8))
+        self.btn_pm_toggle = PrimaryButton(trow, "Start Monitor", self.toggle_pm, variant="primary", padx=12, pady=5)
+        self.btn_pm_toggle.pack(side="left", padx=(0, 8))
+        PrimaryButton(trow, "Export CSV", self.export_pm_csv, variant="teal", padx=11, pady=5).pack(side="left")
 
         self.pm_status_line = tk.Label(
             ctrl,
             text=self._pm_path_text(),
-            bg=BG_CARD,
-            fg=TEXT_DIM,
+            bg=SURFACE_CONTAINER,
+            fg=ON_SUCCESS_CONTAINER if self.pm_path else WARNING,
             font=(self.f_ui, 8),
             anchor="w",
         )
-        self.pm_status_line.grid(row=1, column=0, columnspan=6, sticky="ew", pady=(6, 0))
+        self.pm_status_line.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(8, 0))
         self.pm_presenters_lbl = tk.Label(
             ctrl,
             text="Detected presenters: none yet",
-            bg=BG_CARD,
+            bg=SURFACE_CONTAINER,
             fg=TEXT_MUTED,
             font=(self.f_mono, 8),
             anchor="w",
         )
-        self.pm_presenters_lbl.grid(row=2, column=0, columnspan=6, sticky="ew", pady=(2, 0))
+        self.pm_presenters_lbl.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(2, 0))
 
-        # Row 1: 6 Live Telemetry Metric Tiles (2x3 grid)
-        tiles = tk.Frame(p, bg=BG_DEEP)
-        tiles.grid(row=1, column=0, sticky="ew", pady=(0, 8))
+        # 6 Live Metric Tiles
+        tiles = tk.Frame(p, bg=SURFACE)
+        tiles.grid(row=2, column=0, sticky="ew", pady=(0, 8))
         for c in range(3):
             tiles.grid_columnconfigure(c, weight=1, uniform="pm_tiles")
 
-        t1, self.pm_fps_val, self.pm_fps_sub = self._metric_tile(tiles, "Live FPS", ACCENT_CYAN)
+        t1, self.pm_fps_val, self.pm_fps_sub = self._metric_tile(tiles, "Live FPS", INFO)
         t1.grid(row=0, column=0, sticky="nsew", padx=(0, 6), pady=(0, 6))
         self.pm_fps_val.config(text="-- FPS")
         self.pm_fps_sub.config(text="Avg: -- FPS")
 
-        t2, self.pm_low1_val, self.pm_low1_sub = self._metric_tile(tiles, "1% Low FPS", COL_WARN)
+        t2, self.pm_low1_val, self.pm_low1_sub = self._metric_tile(tiles, "1% Low FPS", WARNING)
         t2.grid(row=0, column=1, sticky="nsew", padx=3, pady=(0, 6))
         self.pm_low1_val.config(text="-- FPS")
         self.pm_low1_sub.config(text="0.1% Low: -- FPS")
 
-        t3, self.pm_avgms_val, self.pm_avgms_sub = self._metric_tile(tiles, "Avg Frame Time", ACCENT_SOFT)
+        t3, self.pm_avgms_val, self.pm_avgms_sub = self._metric_tile(tiles, "Avg Frame Time", ON_SURFACE)
         t3.grid(row=0, column=2, sticky="nsew", padx=(6, 0), pady=(0, 6))
         self.pm_avgms_val.config(text="-- ms")
         self.pm_avgms_sub.config(text="Min -- / Max -- ms")
 
-        t4, self.pm_p99_val, self.pm_p99_sub = self._metric_tile(tiles, "P99 Frame Time", ACCENT_PINK)
+        t4, self.pm_p99_val, self.pm_p99_sub = self._metric_tile(tiles, "P99 Frame Time", MAGENTA)
         t4.grid(row=1, column=0, sticky="nsew", padx=(0, 6))
         self.pm_p99_val.config(text="-- ms")
         self.pm_p99_sub.config(text="P95: -- ms")
 
-        t5, self.pm_jitter_val, self.pm_jitter_sub = self._metric_tile(tiles, "Frame Jitter", COL_OK)
+        t5, self.pm_jitter_val, self.pm_jitter_sub = self._metric_tile(tiles, "Frame Jitter", SUCCESS)
         t5.grid(row=1, column=1, sticky="nsew", padx=3)
         self.pm_jitter_val.config(text="-- ms")
         self.pm_jitter_sub.config(text="Smoothness: --/100")
 
-        t6, self.pm_stut_val, self.pm_stut_sub = self._metric_tile(tiles, "Stutters / Drops", COL_BAD)
+        t6, self.pm_stut_val, self.pm_stut_sub = self._metric_tile(tiles, "Stutters / Drops", ERROR)
         t6.grid(row=1, column=2, sticky="nsew", padx=(6, 0))
         self.pm_stut_val.config(text="0")
         self.pm_stut_sub.config(text="0.0% · 0 frames")
 
-        # Row 2: Dual Live Graphs (Frame-Time left, FPS + Histogram right)
-        graphs = tk.Frame(p, bg=BG_DEEP)
-        graphs.grid(row=2, column=0, sticky="nsew", pady=(0, 8))
+        # Dual Live Graphs
+        graphs = tk.Frame(p, bg=SURFACE)
+        graphs.grid(row=3, column=0, sticky="nsew", pady=(0, 8))
         graphs.grid_rowconfigure(0, weight=1)
         graphs.grid_columnconfigure(0, weight=3)
         graphs.grid_columnconfigure(1, weight=2)
 
-        # Left: Frame-Time Live Graph
-        ft_card = self._card(graphs, padx=10, pady=8)
+        ft_card = self._card(graphs, bg=SURFACE_CONTAINER, border=OUTLINE_VARIANT, padx=12, pady=8)
         ft_card.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
         ft_card.grid_rowconfigure(1, weight=1)
         ft_card.grid_columnconfigure(0, weight=1)
-        ft_hdr = tk.Frame(ft_card, bg=BG_CARD)
+        ft_hdr = tk.Frame(ft_card, bg=SURFACE_CONTAINER)
         ft_hdr.grid(row=0, column=0, sticky="ew", pady=(0, 4))
-        tk.Label(ft_hdr, text="Live Frame Time (ms)", bg=BG_CARD, fg=TEXT_MAIN,
+        tk.Label(ft_hdr, text="Live Frame Time (ms)", bg=SURFACE_CONTAINER, fg=ON_SURFACE,
                  font=(self.f_ui, 10, "bold")).pack(side="left")
         self.pm_mode_badge = tk.Label(ft_hdr, text="Present Mode: --  |  GPU Busy: --",
-                                      bg=BG_CARD, fg=ACCENT_HI, font=(self.f_ui, 8))
+                                      bg=SURFACE_CONTAINER, fg=ACCENT_LAVENDER, font=(self.f_ui, 8))
         self.pm_mode_badge.pack(side="right")
 
         self.ft_canvas = tk.Canvas(ft_card, bg=BG_INPUT, highlightthickness=1,
-                                   highlightbackground=BORDER, height=190)
+                                   highlightbackground=OUTLINE_VARIANT, height=190)
         self.ft_canvas.grid(row=1, column=0, sticky="nsew")
         self.ft_canvas.bind("<Configure>", lambda _e: self._draw_fps_charts())
 
-        # Right: Live FPS curve + Frame-Time Histogram
-        right_g = tk.Frame(graphs, bg=BG_DEEP)
+        right_g = tk.Frame(graphs, bg=SURFACE)
         right_g.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
         right_g.grid_rowconfigure(1, weight=3)
         right_g.grid_rowconfigure(3, weight=2)
         right_g.grid_columnconfigure(0, weight=1)
 
-        fps_card = self._card(right_g, padx=10, pady=8)
+        fps_card = self._card(right_g, bg=SURFACE_CONTAINER, border=OUTLINE_VARIANT, padx=10, pady=8)
         fps_card.grid(row=0, column=0, rowspan=2, sticky="nsew", pady=(0, 6))
         fps_card.grid_rowconfigure(1, weight=1)
         fps_card.grid_columnconfigure(0, weight=1)
-        fh = tk.Frame(fps_card, bg=BG_CARD)
+        fh = tk.Frame(fps_card, bg=SURFACE_CONTAINER)
         fh.grid(row=0, column=0, sticky="ew", pady=(0, 4))
-        tk.Label(fh, text="FPS Trend", bg=BG_CARD, fg=TEXT_MAIN, font=(self.f_ui, 10, "bold")).pack(side="left")
-        self.pm_target_lbl = tk.Label(fh, text="No target active", bg=BG_CARD, fg=TEXT_DIM,
+        tk.Label(fh, text="FPS Trend", bg=SURFACE_CONTAINER, fg=ON_SURFACE, font=(self.f_ui, 9, "bold")).pack(side="left")
+        self.pm_target_lbl = tk.Label(fh, text="Ready (Bundled)", bg=SURFACE_CONTAINER, fg=ON_SURFACE_VARIANT,
                                       font=(self.f_ui, 8))
         self.pm_target_lbl.pack(side="right")
         self.fps_canvas = tk.Canvas(fps_card, bg=BG_INPUT, highlightthickness=1,
-                                    highlightbackground=BORDER, height=110)
+                                    highlightbackground=OUTLINE_VARIANT, height=105)
         self.fps_canvas.grid(row=1, column=0, sticky="nsew")
         self.fps_canvas.bind("<Configure>", lambda _e: self._draw_fps_charts())
 
-        hist_card = self._card(right_g, padx=10, pady=6)
+        hist_card = self._card(right_g, bg=SURFACE_CONTAINER, border=OUTLINE_VARIANT, padx=10, pady=6)
         hist_card.grid(row=2, column=0, rowspan=2, sticky="nsew")
         hist_card.grid_rowconfigure(1, weight=1)
         hist_card.grid_columnconfigure(0, weight=1)
-        tk.Label(hist_card, text="Frame-Time Distribution (ms)", bg=BG_CARD, fg=TEXT_MAIN,
+        tk.Label(hist_card, text="Frame-Time Distribution (ms)", bg=SURFACE_CONTAINER, fg=ON_SURFACE,
                  font=(self.f_ui, 9, "bold")).grid(row=0, column=0, sticky="w", pady=(0, 2))
         self.hist_canvas = tk.Canvas(hist_card, bg=BG_INPUT, highlightthickness=1,
-                                     highlightbackground=BORDER, height=82)
+                                     highlightbackground=OUTLINE_VARIANT, height=78)
         self.hist_canvas.grid(row=1, column=0, sticky="nsew")
         self.hist_canvas.bind("<Configure>", lambda _e: self._draw_fps_charts())
 
-        # Row 3: PresentMon Setup & Compliance Footer Card
-        setup = self._card(p, padx=12, pady=8)
-        setup.grid(row=3, column=0, sticky="ew")
+        # Bundled PresentMon Info Bar
+        setup = self._card(p, bg=SURFACE_CONTAINER_LOW, border=SECONDARY, padx=14, pady=8)
+        setup.grid(row=4, column=0, sticky="ew")
         setup.grid_columnconfigure(0, weight=1)
-
-        left_s = tk.Frame(setup, bg=BG_CARD)
-        left_s.grid(row=0, column=0, sticky="ew")
         self.pm_help_lbl = tk.Label(
-            left_s,
-            text="Intel PresentMon uses read-only Windows ETW tracing — NO DLL injection, NO render hooks, NO memory or emulator file access.",
-            bg=BG_CARD,
-            fg=TEXT_DIM,
+            setup,
+            text=(
+                f"BUILT-IN READY · Official Intel PresentMon {BUNDLED_PM_VERSION} x64 is shipped directly inside RenderSmooth.exe. "
+                "Read-only ETW tracing — NO DLL injection, NO render hooks, NO memory access."
+            ),
+            bg=SURFACE_CONTAINER_LOW,
+            fg=ON_SECONDARY_CONTAINER,
             font=(self.f_ui, 8),
             anchor="w",
             justify="left",
+            wraplength=680,
         )
-        self.pm_help_lbl.pack(anchor="w")
-        self.pm_dl_canvas = tk.Canvas(left_s, height=5, bg=BG_INPUT, highlightthickness=0, bd=0)
-        self.pm_dl_canvas.pack(fill="x", pady=(4, 0))
-
-        btns_s = tk.Frame(setup, bg=BG_CARD)
-        btns_s.grid(row=0, column=1, sticky="e", padx=(12, 0))
-        ttk.Button(btns_s, text="Locate PresentMon.exe...", command=self.browse_presentmon).pack(side="left", padx=3)
-        self.btn_pm_dl = ttk.Button(
-            btns_s, text="Download Official PresentMon", style="Cyan.TButton", command=self.download_presentmon
-        )
-        self.btn_pm_dl.pack(side="left", padx=3)
-        ttk.Button(btns_s, text="Releases", command=lambda: webbrowser.open(PRESENTMON_URL)).pack(side="left", padx=3)
+        self.pm_help_lbl.grid(row=0, column=0, sticky="ew")
+        btns_s = tk.Frame(setup, bg=SURFACE_CONTAINER_LOW)
+        btns_s.grid(row=0, column=1, sticky="e", padx=(10, 0))
+        PrimaryButton(btns_s, "Restore Bundled Copy", self._reset_to_bundled_pm, variant="ghost", padx=9, pady=4).pack(side="left", padx=3)
+        PrimaryButton(btns_s, "Use Custom Exe...", self.browse_presentmon, variant="ghost", padx=9, pady=4).pack(side="left", padx=3)
 
     def _pm_path_text(self):
         if self.pm_path:
-            return f"PresentMon: {self.pm_path}"
-        return "PresentMon not detected yet — click 'Download Official PresentMon' or browse to PresentMon.exe (run Render Smooth as Admin for ETW)."
+            tag = f"BUNDLED Intel PresentMon {BUNDLED_PM_VERSION}" if self.pm_is_bundled else str(self.pm_path)
+            return f"Ready: {tag}  ({self.pm_path})"
+        return "PresentMon binary missing — click 'Restore Bundled Copy' or 'Use Custom Exe...' (run as Admin for ETW)."
 
-    # ========================================================================= TAB 3: FIXES
-    def _build_fixes_tab(self):
-        p = self.tabs["fixes"]
+    # ========================================================================= PAGE 4: FIXES (WORKING CHECKBOXES + LIVE STATUS)
+    def _build_fixes_page(self, p):
         p.grid_columnconfigure(0, weight=1)
-        p.grid_rowconfigure(2, weight=1)
 
-        top = tk.Frame(p, bg=BG_DEEP)
-        top.grid(row=0, column=0, sticky="ew", pady=(0, 8))
-        tk.Label(top, text="Reversible System & Emulator Fixes", bg=BG_DEEP, fg=TEXT_MAIN,
-                 font=(self.f_ui, 12, "bold")).pack(side="left")
+        hdr = tk.Frame(p, bg=SURFACE)
+        hdr.grid(row=0, column=0, sticky="ew", pady=(0, 10))
+        hleft = tk.Frame(hdr, bg=SURFACE)
+        hleft.pack(side="left")
+        tk.Label(hleft, text="Fixes & Working Status", bg=SURFACE, fg=ON_SURFACE, font=(self.f_ui, 17, "bold")).pack(anchor="w")
+        tk.Label(hleft, text="Click any checkbox to apply or undo immediately — green badges confirm verified live Windows state.",
+                 bg=SURFACE, fg=ON_SURFACE_VARIANT, font=(self.f_ui, 9)).pack(anchor="w")
+
+        hright = tk.Frame(hdr, bg=SURFACE)
+        hright.pack(side="right")
+        PrimaryButton(hright, "Refresh Live Status", self._sync_fix_status_async, variant="ghost", padx=10, pady=5).pack(side="left", padx=(0, 6))
+        PrimaryButton(hright, "Apply Selected", lambda: self.apply_selected(undo=False), variant="primary", padx=11, pady=5).pack(side="left", padx=(0, 6))
+        PrimaryButton(hright, "Undo Selected", lambda: self.apply_selected(undo=True), variant="teal", padx=10, pady=5).pack(side="left")
+
+        # Live Working Status Summary Banner
+        sum_card = self._card(p, bg=SURFACE_CONTAINER, border=OUTLINE, padx=14, pady=10)
+        sum_card.grid(row=1, column=0, sticky="ew", pady=(0, 10))
+        sum_card.grid_columnconfigure(0, weight=1)
+        sr = tk.Frame(sum_card, bg=SURFACE_CONTAINER)
+        sr.grid(row=0, column=0, sticky="ew")
+        self.fix_summary_lbl = tk.Label(
+            sr,
+            text="Applied & Working on Windows: checking...",
+            bg=SURFACE_CONTAINER,
+            fg=SUCCESS,
+            font=(self.f_ui, 10, "bold"),
+        )
+        self.fix_summary_lbl.pack(side="left")
         self.backup_path_lbl = tk.Label(
-            top,
-            text=f"Backup: {BACKUP}",
-            bg=BG_DEEP,
+            sr,
+            text=f"Backups: {BACKUP}",
+            bg=SURFACE_CONTAINER,
             fg=TEXT_MUTED,
             font=(self.f_mono, 8),
         )
         self.backup_path_lbl.pack(side="right")
+        self.fix_prog_canvas = tk.Canvas(sum_card, height=7, bg=BG_INPUT, highlightthickness=0, bd=0)
+        self.fix_prog_canvas.grid(row=1, column=0, sticky="ew", pady=(8, 0))
 
-        # Fixes checklist card
-        fcard = self._card(p, padx=12, pady=10)
-        fcard.grid(row=1, column=0, sticky="ew", pady=(0, 8))
-        self.fix_vars = {}
-        self.fix_badges = {}
-        default_on = {"gpu_pref", "fso", "power"}
-        for key, (label, _fn, bkey) in FIXES.items():
-            row = tk.Frame(fcard, bg=BG_CARD)
-            row.pack(fill="x", pady=3)
-            v = tk.BooleanVar(value=(key in default_on))
-            self.fix_vars[key] = v
-            ttk.Checkbutton(row, text=label, variable=v).pack(side="left")
-            badge = tk.Label(row, text="DEFAULT", bg=BG_ELEVATED, fg=TEXT_MUTED,
-                             font=(self.f_ui, 7, "bold"), padx=8, pady=2)
-            badge.pack(side="right")
-            self.fix_badges[key] = badge
+        # Interactive Fix Cards (each has SmoothCheckBox + description + live working badge + Apply/Undo buttons)
+        self.fix_cbs = {}
+        self.fix_cards = {}
+        self.fix_sublabels = {}
+        cards_wrap = tk.Frame(p, bg=SURFACE)
+        cards_wrap.grid(row=2, column=0, sticky="ew", pady=(0, 10))
+        cards_wrap.grid_columnconfigure(0, weight=1)
 
-        # Emulator executables list card
-        ecard = self._card(p, padx=12, pady=10)
-        ecard.grid(row=2, column=0, sticky="nsew")
-        ecard.grid_rowconfigure(1, weight=1)
+        for idx, (key, (label, desc, _fn, _bkey, per_exe)) in enumerate(FIXES.items()):
+            card = self._card(cards_wrap, bg=SURFACE_CONTAINER, border=OUTLINE_VARIANT, padx=14, pady=10)
+            card.grid(row=idx, column=0, sticky="ew", pady=(0, 6))
+            card.grid_columnconfigure(0, weight=1)
+            self.fix_cards[key] = card
+
+            top_r = tk.Frame(card, bg=SURFACE_CONTAINER)
+            top_r.grid(row=0, column=0, sticky="ew")
+
+            cb = SmoothCheckBox(
+                top_r,
+                text=label,
+                checked=False,
+                command=lambda val, k=key: self._on_fix_checkbox_toggle(k, val),
+                bg=SURFACE_CONTAINER,
+                font_size=9,
+                show_status=True,
+                initial_status="CHECKING...",
+                initial_tone="muted",
+            )
+            cb.pack(side="left", fill="x", expand=True)
+            self.fix_cbs[key] = cb
+
+            tag_txt = "PER-APP EXE" if per_exe else "WINDOWS SYSTEM"
+            StatusBadge(top_r, text=tag_txt, tone="muted", font_size=7).pack(side="left", padx=(10, 8))
+
+            btn_box = tk.Frame(card, bg=SURFACE_CONTAINER)
+            btn_box.grid(row=0, column=1, sticky="e", padx=(10, 0))
+            if key == "cache":
+                PrimaryButton(btn_box, "Clear Now", lambda k=key: self._run_fixes([k], False), variant="teal", padx=10, pady=4).pack(side="left")
+            else:
+                PrimaryButton(btn_box, "Apply", lambda k=key: self._on_row_fix_action(k, False), variant="primary", padx=10, pady=4).pack(side="left", padx=(0, 5))
+                PrimaryButton(btn_box, "Undo", lambda k=key: self._on_row_fix_action(k, True), variant="ghost", padx=10, pady=4).pack(side="left")
+
+            sub = tk.Label(
+                card,
+                text=desc,
+                bg=SURFACE_CONTAINER,
+                fg=ON_SURFACE_VARIANT,
+                font=(self.f_ui, 8),
+                anchor="w",
+                justify="left",
+                wraplength=820,
+            )
+            sub.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(4, 0))
+            self.fix_sublabels[key] = sub
+
+        # Target Emulator Executables Card
+        ecard = self._card(p, bg=SURFACE_CONTAINER, border=OUTLINE_VARIANT, padx=14, pady=10)
+        ecard.grid(row=3, column=0, sticky="ew", pady=(0, 8))
         ecard.grid_columnconfigure(0, weight=1)
 
-        ehdr = tk.Frame(ecard, bg=BG_CARD)
+        ehdr = tk.Frame(ecard, bg=SURFACE_CONTAINER)
         ehdr.grid(row=0, column=0, sticky="ew", pady=(0, 6))
         tk.Label(ehdr, text="Target Emulator Executables (per-app GPU & Fullscreen Optimizations fixes):",
-                 bg=BG_CARD, fg=TEXT_DIM, font=(self.f_ui, 9, "bold")).pack(side="left")
-        self.exe_count_lbl = tk.Label(ehdr, text="0 executable(s)", bg=BG_CARD, fg=ACCENT_HI,
+                 bg=SURFACE_CONTAINER, fg=ON_SURFACE, font=(self.f_ui, 9, "bold")).pack(side="left")
+        self.exe_count_lbl = tk.Label(ehdr, text="0 executable(s)", bg=SURFACE_CONTAINER, fg=ACCENT_LAVENDER,
                                       font=(self.f_ui, 8, "bold"))
         self.exe_count_lbl.pack(side="right")
 
-        lwrap = tk.Frame(ecard, bg=BG_CARD)
-        lwrap.grid(row=1, column=0, sticky="nsew")
-        lwrap.grid_rowconfigure(0, weight=1)
+        lwrap = tk.Frame(ecard, bg=SURFACE_CONTAINER)
+        lwrap.grid(row=1, column=0, sticky="ew")
         lwrap.grid_columnconfigure(0, weight=1)
-        self.exebox = self._styled_listbox(lwrap, height=8)
+        self.exebox = self._styled_listbox(lwrap, height=6)
         esb = ttk.Scrollbar(lwrap, orient="vertical", command=self.exebox.yview)
         self.exebox.configure(yscrollcommand=esb.set)
-        self.exebox.grid(row=0, column=0, sticky="nsew")
+        self.exebox.grid(row=0, column=0, sticky="ew")
         esb.grid(row=0, column=1, sticky="ns")
 
-        # Action bar
-        act = tk.Frame(p, bg=BG_DEEP)
-        act.grid(row=3, column=0, sticky="ew", pady=(8, 0))
-        ttk.Button(act, text="Apply Selected", style="Accent.TButton", command=self.apply_selected).pack(side="left")
-        ttk.Button(act, text="Undo Selected", style="Cyan.TButton",
-                   command=lambda: self.apply_selected(undo=True)).pack(side="left", padx=6)
-        ttk.Button(act, text="Add Exe...", command=self.add_exe).pack(side="left", padx=6)
-        ttk.Button(act, text="Remove Selected Exe", command=self.remove_selected_exe).pack(side="left", padx=6)
-        ttk.Button(act, text="Open Backup Folder", command=self._open_backup_folder).pack(side="right")
+        # Bottom Actions Bar
+        act = tk.Frame(p, bg=SURFACE)
+        act.grid(row=4, column=0, sticky="ew")
+        PrimaryButton(act, "Add Exe...", self.add_exe, variant="ghost").pack(side="left", padx=(0, 6))
+        PrimaryButton(act, "Scan Installed Emulators", self.run_diagnosis, variant="teal").pack(side="left", padx=(0, 6))
+        PrimaryButton(act, "Remove Selected Exe", self.remove_selected_exe, variant="ghost").pack(side="left", padx=(0, 6))
+        PrimaryButton(act, "Open Backup Folder", self._open_backup_folder, variant="ghost").pack(side="right")
 
-        self._refresh_fix_badges()
+    def _draw_fix_progress_bar(self, applied_count, total_count):
+        c = self.fix_prog_canvas
+        w = c.winfo_width()
+        if w < 20:
+            return
+        c.delete("all")
+        c.create_rectangle(0, 0, w, 7, fill=BG_INPUT, outline="")
+        if total_count > 0 and applied_count > 0:
+            fw = int(w * min(1.0, applied_count / float(total_count)))
+            if fw > 2:
+                c.create_rectangle(0, 0, fw, 7, fill=SUCCESS, outline="")
 
-    def _refresh_fix_badges(self):
-        present = backup_keys_present()
-        for key, (_lbl, _fn, bkey) in FIXES.items():
-            badge = self.fix_badges.get(key)
-            if not badge:
-                continue
-            if bkey and bkey in present:
-                badge.config(text="BACKED UP · MODIFIED", bg="#122b22", fg=COL_OK)
-            elif bkey:
-                badge.config(text="REVERSIBLE · READY", bg=BG_ELEVATED, fg=TEXT_DIM)
-            else:
-                badge.config(text="DRIVER CACHE ONLY", bg=BG_ELEVATED, fg=ACCENT_CYAN)
-
-    # ========================================================================= TAB 4: LIVE BOOST
-    def _build_live_tab(self):
-        p = self.tabs["live"]
+    # ========================================================================= PAGE 5: LIVE BOOST (WORKING CHECKBOXES)
+    def _build_live_page(self, p):
         p.grid_columnconfigure(0, weight=1)
         p.grid_rowconfigure(4, weight=1)
 
-        # Row 0: Boost Controls Card
-        ctrl = self._card(p, padx=12, pady=10)
-        ctrl.grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        hdr = tk.Frame(p, bg=SURFACE)
+        hdr.grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        hleft = tk.Frame(hdr, bg=SURFACE)
+        hleft.pack(side="left")
+        tk.Label(hleft, text="Live Boost", bg=SURFACE, fg=ON_SURFACE, font=(self.f_ui, 17, "bold")).pack(anchor="w")
+        tk.Label(hleft, text="Keeps GameLoop & MuMu engines scheduled smoothly in real time — priorities restored automatically on stop.",
+                 bg=SURFACE, fg=ON_SURFACE_VARIANT, font=(self.f_ui, 9)).pack(anchor="w")
+
+        # Row 1: Hero Control Card + Working Option Checkboxes
+        ctrl = self._card(p, bg=SURFACE_CONTAINER, border=OUTLINE, padx=14, pady=12)
+        ctrl.grid(row=1, column=0, sticky="ew", pady=(0, 8))
+        ctrl.grid_columnconfigure(0, weight=5)
+        ctrl.grid_columnconfigure(1, weight=6)
+
+        bl = tk.Frame(ctrl, bg=SURFACE_CONTAINER)
+        bl.grid(row=0, column=0, sticky="nsew", padx=(0, 14))
+        brow = tk.Frame(bl, bg=SURFACE_CONTAINER)
+        brow.pack(anchor="w", fill="x")
+        tk.Label(brow, text="Engine Scheduler", bg=SURFACE_CONTAINER, fg=ON_SURFACE,
+                 font=(self.f_ui, 12, "bold")).pack(side="left")
+        self.live_badge = StatusBadge(brow, text="○ STANDBY", tone="muted", font_size=8)
+        self.live_badge.pack(side="left", padx=(10, 0))
+
+        self.live_detail = tk.Label(
+            bl,
+            text="Not running. Engine priorities are untouched. Click 'Start Live Boost' to activate.",
+            bg=SURFACE_CONTAINER,
+            fg=ON_SURFACE_VARIANT,
+            font=(self.f_ui, 9),
+            anchor="w",
+            justify="left",
+            wraplength=400,
+        )
+        self.live_detail.pack(anchor="w", pady=(6, 10))
+
+        bbtns = tk.Frame(bl, bg=SURFACE_CONTAINER)
+        bbtns.pack(anchor="w")
+        self.btn_live = PrimaryButton(bbtns, "Start Live Boost", self.toggle_live, variant="primary", padx=16, pady=7)
+        self.btn_live.pack(side="left", padx=(0, 8))
+        PrimaryButton(bbtns, "Scan Processes", self.scan_procs, variant="ghost", padx=11, pady=7).pack(side="left")
+
+        # Right side of control card: WORKING CHECKBOXES with live status badges!
+        br = self._card(ctrl, bg=SURFACE_CONTAINER_HIGH, border=OUTLINE_VARIANT, padx=12, pady=10)
+        br.grid(row=0, column=1, sticky="nsew")
+
+        tk.Label(br, text="EMULATOR TARGETS & ACTIVE OPTIONS (CLICK TO TOGGLE)", bg=SURFACE_CONTAINER_HIGH,
+                 fg=ACCENT_LAVENDER, font=(self.f_ui, 8, "bold")).pack(anchor="w", pady=(0, 6))
 
         saved = set(self.cfg.get("profiles", list(PROFILES)))
-        self.prof_vars = {}
-        top_r = tk.Frame(ctrl, bg=BG_CARD)
-        top_r.pack(fill="x")
-        tk.Label(top_r, text="Emulators:", bg=BG_CARD, fg=TEXT_DIM, font=(self.f_ui, 9, "bold")).pack(
-            side="left", padx=(0, 8)
-        )
+        self.prof_cbs = {}
+        emu_row = tk.Frame(br, bg=SURFACE_CONTAINER_HIGH)
+        emu_row.pack(fill="x", pady=(0, 6))
         for prof in PROFILES:
-            v = tk.BooleanVar(value=(prof in saved))
-            self.prof_vars[prof] = v
-            ttk.Checkbutton(top_r, text=prof, variable=v).pack(side="left", padx=(0, 14))
+            cb = SmoothCheckBox(
+                emu_row,
+                text=prof,
+                checked=(prof in saved),
+                command=lambda _v: self._on_live_opt_changed(),
+                bg=SURFACE_CONTAINER_HIGH,
+                font_size=9,
+                show_status=True,
+                initial_status="ENABLED" if prof in saved else "OFF",
+                initial_tone="violet" if prof in saved else "muted",
+            )
+            cb.pack(side="left", padx=(0, 14))
+            self.prof_cbs[prof] = cb
 
-        self.live_pill = tk.Label(
-            top_r,
-            text="STANDBY",
-            bg=BG_ELEVATED,
-            fg=TEXT_DIM,
-            font=(self.f_ui, 8, "bold"),
-            padx=10,
-            pady=3,
-            highlightthickness=1,
-            highlightbackground=BORDER,
+        self.opt_boost_cb = SmoothCheckBox(
+            br,
+            text="Engine boost: High priority + opt out of Windows EcoQoS throttling",
+            checked=bool(self.cfg.get("boost", True)),
+            command=lambda _v: self._on_live_opt_changed(),
+            bg=SURFACE_CONTAINER_HIGH,
+            font_size=9,
+            show_status=True,
+            initial_status="ARMED · READY" if self.cfg.get("boost", True) else "OFF",
+            initial_tone="violet" if self.cfg.get("boost", True) else "muted",
         )
-        self.live_pill.pack(side="right")
+        self.opt_boost_cb.pack(fill="x", pady=3)
 
-        self.opt_boost = tk.BooleanVar(value=self.cfg.get("boost", True))
-        self.opt_lower = tk.BooleanVar(value=self.cfg.get("lower", False))
-        self.opt_auto = tk.BooleanVar(value=self.cfg.get("auto_boost", False))
+        self.opt_lower_cb = SmoothCheckBox(
+            br,
+            text="Lower competing background apps (>8% CPU) — restored on stop, never closes",
+            checked=bool(self.cfg.get("lower", False)),
+            command=lambda v: self._on_lower_bg_toggle(v),
+            bg=SURFACE_CONTAINER_HIGH,
+            font_size=9,
+            show_status=True,
+            initial_status="ARMED · READY" if self.cfg.get("lower", False) else "OFF",
+            initial_tone="violet" if self.cfg.get("lower", False) else "muted",
+        )
+        self.opt_lower_cb.pack(fill="x", pady=3)
 
-        ttk.Checkbutton(
-            ctrl,
-            variable=self.opt_boost,
-            text="Engine boost: High priority + opt out of Windows power / EcoQoS throttling (never touches anti-cheat)",
-        ).pack(anchor="w", pady=(6, 0))
-        ttk.Checkbutton(
-            ctrl,
-            variable=self.opt_lower,
-            text="Lower competing background apps (>8% CPU) to Below Normal — restored on stop, never closes anything",
-        ).pack(anchor="w")
-        ttk.Checkbutton(
-            ctrl,
-            variable=self.opt_auto,
-            text="Auto-start Live Boost automatically when a selected emulator engine is running",
-        ).pack(anchor="w")
+        self.opt_auto_cb = SmoothCheckBox(
+            br,
+            text="Auto-start Live Boost automatically when a selected emulator is running",
+            checked=bool(self.cfg.get("auto_boost", False)),
+            command=lambda v: self._on_auto_boost_toggle(v),
+            bg=SURFACE_CONTAINER_HIGH,
+            font_size=9,
+            show_status=True,
+            initial_status="WORKING · ARMED" if self.cfg.get("auto_boost", False) else "OFF",
+            initial_tone="ok" if self.cfg.get("auto_boost", False) else "muted",
+        )
+        self.opt_auto_cb.pack(fill="x", pady=3)
 
-        bot_r = tk.Frame(ctrl, bg=BG_CARD)
-        bot_r.pack(fill="x", pady=(8, 0))
-        tk.Label(bot_r, text="Extra process names:", bg=BG_CARD, fg=TEXT_DIM, font=(self.f_ui, 9)).pack(side="left")
+        erow = tk.Frame(br, bg=SURFACE_CONTAINER_HIGH)
+        erow.pack(fill="x", pady=(6, 0))
+        tk.Label(erow, text="Extra process names:", bg=SURFACE_CONTAINER_HIGH, fg=ON_SURFACE_VARIANT,
+                 font=(self.f_ui, 8)).pack(side="left")
         self.extra_var = tk.StringVar(value=self.cfg.get("extra", ""))
-        ttk.Entry(bot_r, textvariable=self.extra_var, width=32).pack(side="left", padx=6)
-        ttk.Button(bot_r, text="Scan Emulator Processes", command=self.scan_procs).pack(side="left", padx=(0, 12))
-        self.btn_live = ttk.Button(bot_r, text="Start Live Boost", style="Accent.TButton", command=self.toggle_live)
-        self.btn_live.pack(side="right")
+        ent = ttk.Entry(erow, textvariable=self.extra_var, width=32)
+        ent.pack(side="left", padx=6, fill="x", expand=True)
+        ent.bind("<FocusOut>", lambda _e: self._save_cfg())
 
-        # Row 1: 5 Live Boost Metric Tiles
-        mt = tk.Frame(p, bg=BG_DEEP)
-        mt.grid(row=1, column=0, sticky="ew", pady=(0, 8))
+        # Row 2: 5 Live Boost Metric Tiles
+        mt = tk.Frame(p, bg=SURFACE)
+        mt.grid(row=2, column=0, sticky="ew", pady=(0, 8))
         for c in range(5):
             mt.grid_columnconfigure(c, weight=1, uniform="live_m")
 
-        m1, self.lv_syscpu_v, self.lv_syscpu_s = self._metric_tile(mt, "System CPU", TEXT_MAIN)
+        m1, self.lv_syscpu_v, self.lv_syscpu_s = self._metric_tile(mt, "System CPU", ON_SURFACE)
         m1.grid(row=0, column=0, sticky="nsew", padx=(0, 5))
         self.lv_syscpu_v.config(text="0.0%")
         self.lv_syscpu_s.config(text="All cores")
 
-        m2, self.lv_ram_v, self.lv_ram_s = self._metric_tile(mt, "System RAM", ACCENT_CYAN)
+        m2, self.lv_ram_v, self.lv_ram_s = self._metric_tile(mt, "System RAM", INFO)
         m2.grid(row=0, column=1, sticky="nsew", padx=3)
         self.lv_ram_v.config(text="0.0%")
         self.lv_ram_s.config(text="-- / -- GB")
 
-        m3, self.lv_eng_v, self.lv_eng_s = self._metric_tile(mt, "Engine Load", COL_OK)
+        m3, self.lv_eng_v, self.lv_eng_s = self._metric_tile(mt, "Engine Load", SUCCESS)
         m3.grid(row=0, column=2, sticky="nsew", padx=3)
         self.lv_eng_v.config(text="0.0%")
         self.lv_eng_s.config(text="0 MB · none")
 
-        m4, self.lv_stall_v, self.lv_stall_s = self._metric_tile(mt, "Stalls (60s)", COL_WARN)
+        m4, self.lv_stall_v, self.lv_stall_s = self._metric_tile(mt, "Stalls (60s)", WARNING)
         m4.grid(row=0, column=3, sticky="nsew", padx=3)
         self.lv_stall_v.config(text="0")
         self.lv_stall_s.config(text="worst 0 ms")
 
-        m5, self.lv_cnt_v, self.lv_cnt_s = self._metric_tile(mt, "Active Tweaks", ACCENT_HI)
+        m5, self.lv_cnt_v, self.lv_cnt_s = self._metric_tile(mt, "Active Tweaks", ACCENT_LAVENDER)
         m5.grid(row=0, column=4, sticky="nsew", padx=(5, 0))
         self.lv_cnt_v.config(text="0 / 0")
         self.lv_cnt_s.config(text="boosted / lowered")
 
-        # Row 2: Mirrored PresentMon FPS & Frame-Time Strip
-        pm_strip = self._card(p, bg=BG_BAR, border="#2f1e47", padx=12, pady=7)
-        pm_strip.grid(row=2, column=0, sticky="ew", pady=(0, 8))
-        tk.Label(pm_strip, text="PRESENTMON LIVE TELEMETRY:", bg=BG_BAR, fg=ACCENT_HI,
+        # Row 3: Mirrored PresentMon Live Strip + CPU Graph
+        mid = tk.Frame(p, bg=SURFACE)
+        mid.grid(row=3, column=0, sticky="ew", pady=(0, 8))
+        mid.grid_columnconfigure(0, weight=1)
+
+        pm_strip = self._card(mid, bg=SURFACE_CONTAINER_LOW, border=SECONDARY, padx=12, pady=7)
+        pm_strip.grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        tk.Label(pm_strip, text="PRESENTMON LIVE TELEMETRY:", bg=SURFACE_CONTAINER_LOW, fg=ON_SECONDARY_CONTAINER,
                  font=(self.f_ui, 8, "bold")).pack(side="left")
         self.lv_pm_readout = tk.Label(
             pm_strip,
-            text="Monitor idle — start in 'FPS & Frame Time' to see live FPS & frame times alongside Live Boost.",
-            bg=BG_BAR,
-            fg=TEXT_DIM,
-            font=(self.f_mono, 9),
+            text="Bundled PresentMon ready — check 'PresentMon Live FPS & Frame-Time Monitor' on Home or start in FPS & Frame Time.",
+            bg=SURFACE_CONTAINER_LOW,
+            fg=ON_SURFACE_VARIANT,
+            font=(self.f_mono, 8),
         )
-        self.lv_pm_readout.pack(side="left", padx=12)
-        ttk.Button(
-            pm_strip, text="Open FPS Panel",
-            command=lambda: self._switch_tab("fps"),
-        ).pack(side="right")
+        self.lv_pm_readout.pack(side="left", padx=10)
+        PrimaryButton(pm_strip, "Open FPS Panel", lambda: self._switch_page("fps"), variant="teal", padx=10, pady=3).pack(side="right")
 
-        # Row 3: CPU History Canvas Graph
-        gcard = self._card(p, padx=10, pady=8)
-        gcard.grid(row=3, column=0, sticky="ew", pady=(0, 8))
-        gh = tk.Frame(gcard, bg=BG_CARD)
+        gcard = self._card(mid, bg=SURFACE_CONTAINER, border=OUTLINE_VARIANT, padx=12, pady=8)
+        gcard.grid(row=1, column=0, sticky="ew")
+        gh = tk.Frame(gcard, bg=SURFACE_CONTAINER)
         gh.pack(fill="x", pady=(0, 4))
-        tk.Label(gh, text="CPU Usage History (last 90 s)", bg=BG_CARD, fg=TEXT_MAIN,
+        tk.Label(gh, text="CPU Usage History (last 90 s)", bg=SURFACE_CONTAINER, fg=ON_SURFACE,
                  font=(self.f_ui, 9, "bold")).pack(side="left")
-        tk.Label(gh, text="● System CPU (white-lavender)    ● Emulator Engine CPU (neon violet)",
-                 bg=BG_CARD, fg=TEXT_DIM, font=(self.f_ui, 8)).pack(side="right")
-        self.canvas = tk.Canvas(gcard, height=115, bg=BG_INPUT, highlightthickness=1,
-                                highlightbackground=BORDER)
+        tk.Label(gh, text="● System CPU (lavender-white)    ● Emulator Engine CPU (violet)",
+                 bg=SURFACE_CONTAINER, fg=ON_SURFACE_VARIANT, font=(self.f_ui, 8)).pack(side="right")
+        self.canvas = tk.Canvas(gcard, height=105, bg=BG_INPUT, highlightthickness=1,
+                                highlightbackground=OUTLINE_VARIANT)
         self.canvas.pack(fill="x")
         self.canvas.bind("<Configure>", lambda _e: self._draw_live_chart())
 
         # Row 4: Active Emulator Engine Processes Table
-        ecard = self._card(p, padx=10, pady=8)
+        ecard = self._card(p, bg=SURFACE_CONTAINER, border=OUTLINE_VARIANT, padx=12, pady=8)
         ecard.grid(row=4, column=0, sticky="nsew")
         ecard.grid_rowconfigure(1, weight=1)
         ecard.grid_columnconfigure(0, weight=1)
         tk.Label(
             ecard,
             text="Detected Emulator Engine Processes (Anti-cheat & protected processes are always excluded)",
-            bg=BG_CARD,
-            fg=TEXT_DIM,
+            bg=SURFACE_CONTAINER,
+            fg=ON_SURFACE_VARIANT,
             font=(self.f_ui, 8, "bold"),
         ).grid(row=0, column=0, sticky="w", pady=(0, 4))
 
         ecols = ("pid", "name", "profile", "prio", "ecoqos", "cpu", "ram")
         self.eng_tree = ttk.Treeview(ecard, columns=ecols, show="headings", selectmode="browse", height=5)
         for col, title, w, anc in (
-            ("pid", "PID", 70, "center"),
+            ("pid", "PID", 68, "center"),
             ("name", "Process", 190, "w"),
             ("profile", "Emulator", 110, "center"),
-            ("prio", "Priority", 100, "center"),
+            ("prio", "Priority", 95, "center"),
             ("ecoqos", "EcoQoS", 115, "center"),
-            ("cpu", "CPU %", 85, "e"),
-            ("ram", "RAM (MB)", 95, "e"),
+            ("cpu", "CPU %", 80, "e"),
+            ("ram", "RAM (MB)", 90, "e"),
         ):
             self.eng_tree.heading(col, text=title)
             self.eng_tree.column(col, width=w, anchor=anc, stretch=(col in ("name", "ecoqos")))
+        esb = ttk.Scrollbar(ecard, orient="vertical", command=self.eng_tree.yview)
+        self.eng_tree.configure(yscrollcommand=esb.set)
         self.eng_tree.grid(row=1, column=0, sticky="nsew")
+        esb.grid(row=1, column=1, sticky="ns")
 
-    # ========================================================================= TAB 5: ACTIVITY LOG
-    def _build_log_tab(self):
-        p = self.tabs["log"]
+    # ========================================================================= PAGE 6: ACTIVITY LOG
+    def _build_log_page(self, p):
         p.grid_columnconfigure(0, weight=1)
-        p.grid_rowconfigure(1, weight=1)
+        p.grid_rowconfigure(2, weight=1)
 
-        bar = tk.Frame(p, bg=BG_DEEP)
-        bar.grid(row=0, column=0, sticky="ew", pady=(0, 8))
-        ttk.Button(bar, text="Copy Log", command=self.copy_log).pack(side="left")
-        ttk.Button(bar, text="Save Log...", command=self.save_log).pack(side="left", padx=6)
-        ttk.Button(bar, text="Clear Log", style="Danger.TButton", command=self.clear_log).pack(side="left", padx=6)
-        self.log_count_lbl = tk.Label(bar, text="0 events", bg=BG_DEEP, fg=TEXT_DIM, font=(self.f_ui, 9))
+        hdr = tk.Frame(p, bg=SURFACE)
+        hdr.grid(row=0, column=0, sticky="ew", pady=(0, 10))
+        hleft = tk.Frame(hdr, bg=SURFACE)
+        hleft.pack(side="left")
+        tk.Label(hleft, text="Activity Log", bg=SURFACE, fg=ON_SURFACE, font=(self.f_ui, 17, "bold")).pack(anchor="w")
+        tk.Label(hleft, text="Real-time stream of diagnostics, applied fixes, Live Boost actions, and bundled PresentMon events.",
+                 bg=SURFACE, fg=ON_SURFACE_VARIANT, font=(self.f_ui, 9)).pack(anchor="w")
+
+        bar = tk.Frame(p, bg=SURFACE)
+        bar.grid(row=1, column=0, sticky="ew", pady=(0, 8))
+        PrimaryButton(bar, "Copy Log", self.copy_log, variant="ghost").pack(side="left", padx=(0, 6))
+        PrimaryButton(bar, "Save Log...", self.save_log, variant="teal").pack(side="left", padx=(0, 6))
+        PrimaryButton(bar, "Clear Log", self.clear_log, variant="danger").pack(side="left")
+        self.log_count_lbl = tk.Label(bar, text="0 events", bg=SURFACE, fg=ON_SURFACE_VARIANT, font=(self.f_ui, 9))
         self.log_count_lbl.pack(side="right")
 
-        box = self._card(p, padx=2, pady=2)
-        box.grid(row=1, column=0, sticky="nsew")
+        box = self._card(p, bg=SURFACE_CONTAINER, border=OUTLINE_VARIANT, padx=2, pady=2)
+        box.grid(row=2, column=0, sticky="nsew")
         box.grid_rowconfigure(0, weight=1)
         box.grid_columnconfigure(0, weight=1)
 
         self.logbox = tk.Text(
             box,
             bg=BG_INPUT,
-            fg=TEXT_MAIN,
-            insertbackground=TEXT_MAIN,
-            selectbackground=BG_ACTIVE,
+            fg=ON_SURFACE,
+            insertbackground=ON_SURFACE,
+            selectbackground=PRIMARY_CONTAINER,
+            selectforeground=ON_PRIMARY_CONTAINER,
             relief="flat",
             wrap="word",
             font=(self.f_mono, 9),
-            padx=10,
-            pady=8,
+            padx=12,
+            pady=10,
             state="disabled",
         )
         self.logbox.tag_configure("ts", foreground=TEXT_MUTED)
-        self.logbox.tag_configure("ok", foreground=COL_OK)
-        self.logbox.tag_configure("undo", foreground=ACCENT_CYAN)
-        self.logbox.tag_configure("warn", foreground=COL_WARN)
-        self.logbox.tag_configure("err", foreground=COL_BAD)
-        self.logbox.tag_configure("pm", foreground=ACCENT_HI)
+        self.logbox.tag_configure("ok", foreground=SUCCESS)
+        self.logbox.tag_configure("undo", foreground=ON_SECONDARY_CONTAINER)
+        self.logbox.tag_configure("warn", foreground=WARNING)
+        self.logbox.tag_configure("err", foreground=ERROR)
+        self.logbox.tag_configure("pm", foreground=ACCENT_LAVENDER)
         lsb = ttk.Scrollbar(box, orient="vertical", command=self.logbox.yview)
         self.logbox.configure(yscrollcommand=lsb.set)
         self.logbox.grid(row=0, column=0, sticky="nsew")
         lsb.grid(row=0, column=1, sticky="ns")
         self._log_lines = 0
 
-    # ========================================================================= FOOTER SAFETY BAR
-    def _build_footer(self):
-        foot = tk.Frame(self, bg=BG_BAR, padx=14, pady=6, highlightthickness=1, highlightbackground=BORDER)
-        foot.pack(fill="x", side="bottom")
-        tk.Label(
-            foot,
-            text="SAFE BY DESIGN  ·  No DLL injection  ·  No render hooks  ·  No emulator memory/file edits  ·  Anti-cheat protected  ·  All fixes reversible",
-            bg=BG_BAR,
-            fg=TEXT_MUTED,
-            font=(self.f_ui, 8),
-        ).pack(side="left")
-        cred = tk.Label(
-            foot,
-            text=f"{DEV}  ·  {HANDLE_TAG}",
-            bg=BG_BAR,
-            fg=ACCENT_HI,
-            font=(self.f_ui, 8, "bold"),
-            cursor="hand2",
-        )
-        cred.pack(side="right")
-        cred.bind("<Button-1>", lambda _e: webbrowser.open(TELEGRAM_URL))
+    # ========================================================================= PAGE 7: SETTINGS & SAFETY
+    def _build_settings_page(self, p):
+        p.grid_columnconfigure(0, weight=1)
+        self._page_heading(p, "Settings & Safety", "Preferences, backups, undo controls, and Render Smooth 3.0 hard safety guarantees.")
 
-    # ========================================================================= ACTIONS
+        c1 = self._card(p, bg=SURFACE_CONTAINER, border=OUTLINE_VARIANT, padx=16, pady=14)
+        c1.grid(row=1, column=0, sticky="ew", pady=(0, 12))
+        c1.grid_columnconfigure(0, weight=1)
+
+        tk.Label(c1, text="PREFERENCES (SAVED LOCALLY)", bg=SURFACE_CONTAINER, fg=ACCENT_LAVENDER,
+                 font=(self.f_ui, 8, "bold")).grid(row=0, column=0, sticky="w", pady=(0, 8))
+
+        self.set_cb_auto = SmoothCheckBox(
+            c1,
+            text="Start Live Boost automatically when an emulator engine is running",
+            checked=bool(self.cfg.get("auto_boost", False)),
+            command=self._on_auto_boost_toggle,
+            bg=SURFACE_CONTAINER,
+            font_size=9,
+            show_status=True,
+            initial_status="WORKING · ARMED" if self.cfg.get("auto_boost", False) else "OFF",
+            initial_tone="ok" if self.cfg.get("auto_boost", False) else "muted",
+        )
+        self.set_cb_auto.grid(row=1, column=0, sticky="ew", pady=4)
+
+        self.set_cb_lower = SmoothCheckBox(
+            c1,
+            text="Allow Live Boost to lower competing background apps (>8% CPU)",
+            checked=bool(self.cfg.get("lower", False)),
+            command=self._on_lower_bg_toggle,
+            bg=SURFACE_CONTAINER,
+            font_size=9,
+            show_status=True,
+            initial_status="ARMED · READY" if self.cfg.get("lower", False) else "OFF",
+            initial_tone="violet" if self.cfg.get("lower", False) else "muted",
+        )
+        self.set_cb_lower.grid(row=2, column=0, sticky="ew", pady=4)
+
+        tk.Frame(c1, height=1, bg=OUTLINE_VARIANT).grid(row=3, column=0, sticky="ew", pady=12)
+        btns = tk.Frame(c1, bg=SURFACE_CONTAINER)
+        btns.grid(row=4, column=0, sticky="ew")
+        PrimaryButton(btns, "Open Backup Folder", self._open_backup_folder, variant="ghost").pack(side="left", padx=(0, 8))
+        PrimaryButton(btns, "Undo Every Applied Fix", self._undo_all_fixes, variant="danger").pack(side="left", padx=(0, 8))
+        PrimaryButton(btns, "Restore Bundled PresentMon", self._reset_to_bundled_pm, variant="teal").pack(side="left", padx=(0, 8))
+        if IS_WIN and not is_admin():
+            PrimaryButton(btns, "Restart as Administrator", self._admin, variant="primary").pack(side="left")
+
+        # Hard Safety Rules Card
+        c2 = self._card(p, bg=SURFACE_CONTAINER_LOW, border=SECONDARY, padx=16, pady=14)
+        c2.grid(row=2, column=0, sticky="ew", pady=(0, 12))
+        tk.Label(c2, text="HARD SAFETY GUARANTEES", bg=SURFACE_CONTAINER_LOW, fg=ON_SECONDARY_CONTAINER,
+                 font=(self.f_ui, 9, "bold")).pack(anchor="w", pady=(0, 6))
+        rules = (
+            "• NO DLL injection  ·  NO render hooks  ·  NO reading or writing emulator memory or files\n"
+            "• NEVER touches anti-cheat or protected processes (TenProtect, ACE, Vanguard, EasyAntiCheat, BattlEye, Defender, OBS, PresentMon)\n"
+            "• Every Windows registry/power/boot setting change is backed up in %APPDATA%\\RenderSmooth\\backup.json and 100% reversible\n"
+            "• Intel PresentMon 2.3.1 x64 is bundled directly inside RenderSmooth.exe and uses read-only Windows ETW tracing only"
+        )
+        tk.Label(c2, text=rules, bg=SURFACE_CONTAINER_LOW, fg=ON_SURFACE, font=(self.f_ui, 9),
+                 justify="left", anchor="w", wraplength=860).pack(anchor="w")
+
+        # About & Branding Card
+        c3 = self._card(p, bg=SURFACE_CONTAINER, border=OUTLINE_VARIANT, padx=16, pady=12)
+        c3.grid(row=3, column=0, sticky="ew")
+        tk.Label(c3, text=f"{APP} {VERSION}  ·  Designed & built by {DEV} ({HANDLE_TAG})",
+                 bg=SURFACE_CONTAINER, fg=ON_SURFACE, font=(self.f_ui, 10, "bold")).pack(anchor="w")
+        tk.Label(c3, text=f"Data folder: {DATA_DIR}   |   Backup file: {BACKUP}",
+                 bg=SURFACE_CONTAINER, fg=TEXT_MUTED, font=(self.f_mono, 8)).pack(anchor="w", pady=(4, 0))
+        lnk = tk.Label(c3, text=f"Telegram Support: {TELEGRAM_URL}", bg=SURFACE_CONTAINER, fg=ACCENT_LAVENDER,
+                       font=(self.f_ui, 9, "bold"), cursor="hand2")
+        lnk.pack(anchor="w", pady=(4, 0))
+        lnk.bind("<Button-1>", lambda _e: webbrowser.open(TELEGRAM_URL))
+
+    # ========================================================================= ACTIONS & LIVE STATUS SYNC
     def _admin(self):
         self._save_cfg()
         self._cleanup_all()
@@ -2843,31 +3680,37 @@ class App(tk.Tk):
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         open_path_in_shell(DATA_DIR)
 
+    def _all_target_exes(self):
+        seen = set()
+        out = []
+        for e in list(self.detected_exes) + list(self.custom_exes):
+            el = e.lower()
+            if el not in seen:
+                seen.add(el)
+                out.append(e)
+        return out
+
     def _save_cfg(self):
+        profs = [p for p, cb in self.prof_cbs.items() if cb.get()] if hasattr(self, "prof_cbs") else list(PROFILES)
+        boost_v = self.opt_boost_cb.get() if hasattr(self, "opt_boost_cb") else bool(self.cfg.get("boost", True))
+        lower_v = self.opt_lower_cb.get() if hasattr(self, "opt_lower_cb") else bool(self.cfg.get("lower", False))
+        auto_v = self.opt_auto_cb.get() if hasattr(self, "opt_auto_cb") else bool(self.cfg.get("auto_boost", False))
+        extra_v = self.extra_var.get() if hasattr(self, "extra_var") else self.cfg.get("extra", "")
         save_config({
-            "profiles": [p for p, v in self.prof_vars.items() if v.get()],
-            "boost": self.opt_boost.get(),
-            "lower": self.opt_lower.get(),
-            "auto_boost": self.opt_auto.get(),
-            "extra": self.extra_var.get(),
+            "profiles": profs,
+            "boost": boost_v,
+            "lower": lower_v,
+            "auto_boost": auto_v,
+            "extra": extra_v,
             "custom_exes": list(self.custom_exes),
-            "presentmon_path": str(self.pm_path) if self.pm_path else "",
+            "presentmon_path": str(self.pm_path) if (self.pm_path and not self.pm_is_bundled) else "",
+            "last_cache_clear": self.last_cache_note,
         })
 
     def _close(self):
         self._closing = True
         self._save_cfg()
-        try:
-            if self.pm_monitor and self.pm_monitor.is_alive():
-                self.pm_monitor.stop()
-        except Exception:
-            pass
-        try:
-            if self.booster and self.booster.is_alive():
-                self.booster.stop_ev.set()
-                self.booster.join(timeout=2.5)
-        except Exception:
-            pass
+        self._cleanup_all()
         self.destroy()
 
     def log(self, m):
@@ -2875,9 +3718,9 @@ class App(tk.Tk):
         low = str(m).lower()
         tag = "pm" if "[presentmon]" in low else (
             "err" if ("error" in low or "failed" in low) else (
-                "warn" if ("warn" in low or "limited" in low) else (
-                    "undo" if "undo" in low else (
-                        "ok" if ("fix " in low or "boosted" in low or "started" in low or "saved" in low) else ""
+                "warn" if ("warn" in low or "limited" in low or "admin" in low) else (
+                    "undo" if ("undo" in low or "restored" in low) else (
+                        "ok" if ("fix" in low or "boosted" in low or "started" in low or "working" in low or "applied" in low or "bundled" in low) else ""
                     )
                 )
             )
@@ -2888,13 +3731,13 @@ class App(tk.Tk):
             self.logbox.insert("end", f"{m}\n", tag)
         else:
             self.logbox.insert("end", f"{m}\n")
-        # Cap log memory after 2500 lines
         if self._log_lines > 2500:
             self.logbox.delete("1.0", "200.0")
             self._log_lines = 2301
         self.logbox.see("end")
         self.logbox.config(state="disabled")
         self.log_count_lbl.config(text=f"{self._log_lines} events")
+        self.nav_items["log"].set_badge(str(self._log_lines) if self._log_lines < 1000 else "999+", "muted")
 
     def copy_log(self):
         txt = self.logbox.get("1.0", "end").strip()
@@ -2918,40 +3761,88 @@ class App(tk.Tk):
         self.logbox.config(state="disabled")
         self._log_lines = 0
         self.log_count_lbl.config(text="0 events")
+        self.nav_items["log"].set_badge("", "muted")
 
-    # ---- Diagnosis actions
-    def run_diagnosis(self):
-        self.diag_status.config(text="Scanning Windows & emulators...")
-        self._refresh_fix_badges()
-        c_exes = list(self.custom_exes)
-        pm_p = str(self.pm_path) if self.pm_path else ""
-        threading.Thread(
-            target=lambda: self.q.put(("diag",) + diagnose(c_exes, pm_p)),
-            daemon=True,
-        ).start()
+    # ---- Live Windows fix status verification
+    def _sync_fix_status_async(self):
+        exes = self._all_target_exes()
+        cache_note = self.last_cache_note
 
-    def _fix_selected(self):
-        sel = self.tree.selection()
-        if not sel:
+        def work():
+            res = check_all_fixes_status(exes, cache_note)
+            self.q.put(("fix_status", res))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _apply_fix_status_ui(self, status_map):
+        self.fix_status_map = status_map
+        applied_cnt = 0
+        for key, (is_app, badge_txt, tone) in status_map.items():
+            if is_app:
+                applied_cnt += 1
+            # Update Fixes page checkbox + card border
+            if key in self.fix_cbs and key not in self._busy_fixes:
+                self.fix_cbs[key].set(is_app, notify=False)
+                self.fix_cbs[key].set_status(f"● {badge_txt}" if is_app else f"○ {badge_txt}", tone)
+            if key in self.fix_cards:
+                bd = "#0F766E" if is_app else OUTLINE_VARIANT
+                self.fix_cards[key].config(highlightbackground=bd, highlightcolor=bd)
+            # Update Home quick-controls checkbox
+            if key in self.home_fix_cbs and key not in self._busy_fixes:
+                self.home_fix_cbs[key].set(is_app, notify=False)
+                self.home_fix_cbs[key].set_status(f"● {badge_txt}" if is_app else f"○ {badge_txt}", tone)
+
+        total = len(FIXES)
+        self.fix_summary_lbl.config(
+            text=f"Applied & Working on Windows: {applied_cnt} of {total}",
+            fg=SUCCESS if applied_cnt > 0 else ON_SURFACE_VARIANT,
+        )
+        self.home_fixes_val.config(text=f"{applied_cnt} / {total} Working", fg=SUCCESS if applied_cnt > 0 else WARNING)
+        active_names = [k.replace("_", " ").title() for k, v in status_map.items() if v[0]]
+        self.home_fixes_sub.config(
+            text=("Active: " + ", ".join(active_names[:3])) if active_names else "No fixes applied yet — click any checkbox below."
+        )
+        self.nav_items["fixes"].set_badge(f"{applied_cnt} ON" if applied_cnt else "", "ok" if applied_cnt else "muted")
+        self._draw_fix_progress_bar(applied_cnt, total)
+        self._update_home_snapshot()
+
+    # ---- Interactive Checkbox Handlers (Fixes + Home)
+    def _on_home_fix_toggle(self, key, want_on):
+        self._on_fix_checkbox_toggle(key, want_on)
+
+    def _on_fix_checkbox_toggle(self, key, want_on):
+        if key in self._busy_fixes:
             return
-        idx = int(sel[0])
-        if 0 <= idx < len(self.findings):
-            fx = self.findings[idx].get("fix")
-            if fx and fx in FIXES:
-                self._run_fixes([fx], False)
+        per_exe = FIXES[key][4]
+        if per_exe and want_on and not self._all_target_exes():
+            # Re-scan once in case emulator started since launch
+            emus = find_emulators()
+            self.detected_exes = [e for v in emus.values() for e in v]
+            self._refresh_exe_listbox()
+        if per_exe and want_on and not self._all_target_exes():
+            ans = messagebox.askyesno(
+                APP,
+                "No GameLoop or MuMu executable was auto-detected on this PC yet.\n\n"
+                "Would you like to browse and select an emulator .exe now so this fix can be applied?",
+            )
+            if ans:
+                self.add_exe()
+            if not self._all_target_exes():
+                # Revert checkbox & clearly show why it isn't active yet
+                for store in (self.fix_cbs, self.home_fix_cbs):
+                    if key in store:
+                        store[key].set(False, notify=False)
+                        store[key].set_status("⚠ ADD EXE FIRST", "warn")
+                self.log(f"FIX '{FIXES[key][0]}' skipped: no emulator executable selected yet.")
+                return
 
-    def apply_selected(self, undo=False):
-        self._run_fixes([k for k, v in self.fix_vars.items() if v.get()], undo)
+        self._run_fixes([key], undo=(not want_on))
 
-    def _all_target_exes(self):
-        seen = set()
-        out = []
-        for e in list(self.detected_exes) + list(self.custom_exes):
-            el = e.lower()
-            if el not in seen:
-                seen.add(el)
-                out.append(e)
-        return out
+    def _on_row_fix_action(self, key, undo):
+        if not undo and FIXES[key][4] and not self._all_target_exes():
+            self._on_fix_checkbox_toggle(key, True)
+            return
+        self._run_fixes([key], undo)
 
     def _run_fixes(self, keys, undo):
         if not keys:
@@ -2963,23 +3854,75 @@ class App(tk.Tk):
             "and needs a Windows restart. Continue?",
         ):
             keys = [k for k in keys if k != "hyperv"]
+            if "hyperv" in self.fix_cbs:
+                st = self.fix_status_map.get("hyperv", (False, "NOT APPLIED", "muted"))
+                self.fix_cbs["hyperv"].set(st[0], notify=False)
+                self.fix_cbs["hyperv"].set_status(st[1], st[2])
         if not keys:
             return
+
         exes = self._all_target_exes()
         action = "Undoing" if undo else "Applying"
-        self.diag_status.config(text=f"{action} {len(keys)} fix(es)...")
+        self.foot_status.config(text=f"{action} {len(keys)} fix(es)...", fg=ACCENT_LAVENDER)
+        for k in keys:
+            self._busy_fixes.add(k)
+            msg = "⚡ UNDOING..." if undo else "⚡ APPLYING..."
+            for store in (self.fix_cbs, self.home_fix_cbs):
+                if k in store:
+                    store[k].set_status(msg, "violet")
 
         def work():
             for k in keys:
-                label, fn, _ = FIXES[k]
+                label, _desc, fn, _bkey, _pe = FIXES[k]
                 try:
                     res = fn(exes, undo=undo)
                 except Exception as e:
                     res = f"error: {e}"
-                self.q.put(("log", f"{'UNDO' if undo else 'FIX'} · {label}: {res}"))
+                if k == "cache" and not undo and "error" not in res.lower():
+                    self.q.put(("cache_cleared", datetime.datetime.now().strftime("%H:%M")))
+                self.q.put(("fix_one_done", k, undo, f"{'UNDO' if undo else 'FIX'} · {label}: {res}", res))
             self.q.put(("fixes_done",))
 
         threading.Thread(target=work, daemon=True).start()
+
+    def apply_selected(self, undo=False):
+        keys = [k for k, cb in self.fix_cbs.items() if cb.get()]
+        if not keys:
+            # Also support Undo All if user clicks Undo Selected while none checked? Better tell clearly.
+            self.log("No fix checkboxes are checked. Check one or more fixes first.")
+            return
+        self._run_fixes(keys, undo)
+
+    def _undo_all_fixes(self):
+        if not messagebox.askyesno(APP, "Undo every reversible fix applied by Render Smooth?"):
+            return
+        reversible = [k for k, v in FIXES.items() if v[3] is not None]
+        self._run_fixes(reversible, undo=True)
+
+    # ---- Diagnosis actions
+    def run_diagnosis(self):
+        self.diag_status.config(text="Scanning Windows & emulators...")
+        self.foot_status.config(text="Running diagnostics...", fg=ACCENT_LAVENDER)
+        c_exes = list(self.custom_exes)
+        pm_p = str(self.pm_path) if self.pm_path else ""
+
+        def work():
+            res = diagnose(c_exes, pm_p)
+            self.q.put(("diag", res[0], res[1]))
+            st = check_all_fixes_status(list(c_exes) + [e for v in res[1].values() for e in v], self.last_cache_note)
+            self.q.put(("fix_status", st))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _fix_selected(self):
+        sel = self.tree.selection()
+        if not sel:
+            return
+        idx = int(sel[0])
+        if 0 <= idx < len(self.findings):
+            fx = self.findings[idx].get("fix")
+            if fx and fx in FIXES:
+                self._run_fixes([fx], False)
 
     def add_exe(self):
         p = filedialog.askopenfilename(title="Select an emulator executable", filetypes=[("Executables", "*.exe")])
@@ -3000,7 +3943,6 @@ class App(tk.Tk):
         if not sel:
             return
         line = self.exebox.get(sel[0])
-        # Custom added exes can always be removed
         for e in list(self.custom_exes):
             if e in line:
                 self.custom_exes.remove(e)
@@ -3038,7 +3980,7 @@ class App(tk.Tk):
             s = self.pm_last_stats
             lines += [
                 "",
-                "--- PRESENTMON FPS & FRAME TIME ---",
+                "--- BUNDLED PRESENTMON FPS & FRAME TIME ---",
                 f"Target: {s.get('active_target', '--')}",
                 f"FPS: {s.get('fps', 0):.1f} (Avg {s.get('avg_fps', 0):.1f} | 1% Low {s.get('low1_fps', 0):.1f} | 0.1% Low {s.get('low01_fps', 0):.1f})",
                 f"Frame Time: Avg {s.get('avg_ms', 0):.2f} ms | P95 {s.get('p95_ms', 0):.2f} ms | P99 {s.get('p99_ms', 0):.2f} ms | Jitter {s.get('jitter_ms', 0):.2f} ms",
@@ -3049,7 +3991,114 @@ class App(tk.Tk):
         Path(p).write_text("\n".join(lines), encoding="utf-8")
         self.log(f"Report saved to {p}")
 
-    # ---- Live Boost actions
+    # ---- Live Boost & Option Checkbox Handlers
+    def _on_live_opt_changed(self):
+        self._save_cfg()
+        running = bool(self.booster and self.booster.is_alive())
+        if running and self.booster:
+            profs = [p for p, cb in self.prof_cbs.items() if cb.get()]
+            self.booster.update_opts(profiles=profs, boost=self.opt_boost_cb.get())
+        self._refresh_live_checkbox_statuses()
+        self.log(
+            f"Live Boost options updated: profiles={', '.join(p for p, c in self.prof_cbs.items() if c.get()) or 'none'}, "
+            f"engine_boost={'ON' if self.opt_boost_cb.get() else 'OFF'}"
+        )
+
+    def _on_lower_bg_toggle(self, val):
+        val = bool(val)
+        if hasattr(self, "home_cb_lower") and self.home_cb_lower.get() != val:
+            self.home_cb_lower.set(val, notify=False)
+        if hasattr(self, "opt_lower_cb") and self.opt_lower_cb.get() != val:
+            self.opt_lower_cb.set(val, notify=False)
+        if hasattr(self, "set_cb_lower") and self.set_cb_lower.get() != val:
+            self.set_cb_lower.set(val, notify=False)
+        if self.booster and self.booster.is_alive():
+            self.booster.update_opts(lower=val)
+        self._save_cfg()
+        self._refresh_live_checkbox_statuses()
+        self.log(f"Lower competing background apps {'ENABLED' if val else 'DISABLED'}.")
+
+    def _on_auto_boost_toggle(self, val):
+        val = bool(val)
+        for attr in ("home_cb_auto", "opt_auto_cb", "set_cb_auto"):
+            cb = getattr(self, attr, None)
+            if cb is not None and cb.get() != val:
+                cb.set(val, notify=False)
+        self._save_cfg()
+        self._refresh_live_checkbox_statuses()
+        self.log(f"Auto-start Live Boost {'WORKING · ARMED' if val else 'OFF'}.")
+
+    def _on_home_boost_toggle(self, val):
+        running = bool(self.booster and self.booster.is_alive())
+        if val and not running:
+            self.toggle_live()
+        elif not val and running:
+            self.toggle_live()
+
+    def _refresh_live_checkbox_statuses(self, counts=None, running=None):
+        if running is None:
+            running = bool(self.booster and self.booster.is_alive())
+        st = self._last_live_stats
+        cnts = counts if counts is not None else st.get("counts", {})
+        boosted_n = st.get("boosted", 0)
+        lowered_n = st.get("lowered", 0)
+
+        for prof, cb in self.prof_cbs.items():
+            n_run = cnts.get(prof, 0)
+            if not cb.get():
+                cb.set_status("○ OFF", "muted")
+            elif n_run > 0:
+                cb.set_status(f"● WORKING ({n_run} running)", "ok")
+            elif running:
+                cb.set_status("● ACTIVE · WATCHING", "ok")
+            else:
+                cb.set_status("● ENABLED (ready)", "violet")
+
+        # Engine boost checkbox
+        if self.opt_boost_cb.get():
+            if running:
+                if self.opt_boost_cb.get() and boosted_n > 0:
+                    self.opt_boost_cb.set_status(f"● WORKING ({boosted_n} boosted)", "ok")
+                else:
+                    self.opt_boost_cb.set_status("● WORKING · ACTIVE", "ok")
+            else:
+                self.opt_boost_cb.set_status("● ENABLED · READY", "violet")
+        else:
+            self.opt_boost_cb.set_status("○ OFF", "muted")
+
+        # Lower background apps checkbox (synced across Home, Live Boost, Settings)
+        lower_on = self.opt_lower_cb.get()
+        if lower_on:
+            if running:
+                txt = f"● WORKING ({lowered_n} lowered)" if lowered_n > 0 else "● WORKING · ACTIVE"
+                tone = "ok"
+            else:
+                txt, tone = "● ARMED · READY", "violet"
+        else:
+            txt, tone = "○ OFF", "muted"
+        for attr in ("opt_lower_cb", "home_cb_lower", "set_cb_lower"):
+            cb = getattr(self, attr, None)
+            if cb is not None:
+                cb.set(lower_on, notify=False)
+                cb.set_status(txt, tone)
+
+        # Auto-start checkbox (synced across Home, Live Boost, Settings)
+        auto_on = self.opt_auto_cb.get()
+        atxt, atone = ("● WORKING · ARMED", "ok") if auto_on else ("○ OFF", "muted")
+        for attr in ("opt_auto_cb", "home_cb_auto", "set_cb_auto"):
+            cb = getattr(self, attr, None)
+            if cb is not None:
+                cb.set(auto_on, notify=False)
+                cb.set_status(atxt, atone)
+
+        # Home Live Boost toggle checkbox
+        self.home_cb_boost.set(running, notify=False)
+        if running:
+            btxt = f"● WORKING ({boosted_n} boosted)" if boosted_n > 0 else "● WORKING · ACTIVE"
+            self.home_cb_boost.set_status(btxt, "ok")
+        else:
+            self.home_cb_boost.set_status("○ OFF", "muted")
+
     def scan_procs(self):
         self.log("Scanning running processes for emulator engines...")
         extra = {n.strip().lower() for n in self.extra_var.get().split(",") if n.strip()}
@@ -3074,34 +4123,79 @@ class App(tk.Tk):
 
         threading.Thread(target=work, daemon=True).start()
 
+    def _maybe_auto_boost(self):
+        if self._auto_boost_tried:
+            return
+        if not (self.booster and self.booster.is_alive()):
+            eng_finding = next((f["detail"] for f in self.findings if f["title"] == "Engine processes running"), "")
+            if eng_finding and not eng_finding.startswith("none"):
+                self._auto_boost_tried = True
+                self.toggle_live(auto=True)
+
     def toggle_live(self, auto=False):
         if self.booster and self.booster.is_alive():
             if auto:
                 return
             self.booster.stop_ev.set()
-            self.btn_live.config(text="Start Live Boost")
-            self.live_pill.config(text="STOPPING...", fg=COL_WARN, bg="#2b2112", highlightbackground="#5c4519")
+            self.btn_live.config(text="Stopping...", variant="danger")
+            self.home_boost_btn.config(text="Stopping...", variant="danger")
+            self.live_badge.set_status("⚡ STOPPING...", "warn")
             return
         self._save_cfg()
-        profs = [p for p, v in self.prof_vars.items() if v.get()]
+        profs = [p for p, cb in self.prof_cbs.items() if cb.get()]
+        if not profs and not self.extra_var.get().strip():
+            self.log("Live Boost: no emulator selected (enable GameLoop, MuMu Player, or add extra process names).")
         self.booster = Booster(self.q, {
             "profiles": profs,
-            "boost": self.opt_boost.get(),
-            "lower": self.opt_lower.get(),
+            "boost": self.opt_boost_cb.get(),
+            "lower": self.opt_lower_cb.get(),
             "extra": self.extra_var.get().split(","),
         })
         self.booster.start()
-        self.btn_live.config(text="Stop Live Boost", style="Danger.TButton")
-        self.live_pill.config(text="BOOST ACTIVE", fg=COL_OK, bg="#102920", highlightbackground="#1e5e42")
-        self.nav_bar.set_badge("live", "●", COL_OK)
-        self.diag_boost_val.config(text="Active", fg=COL_OK)
+        self.btn_live.config(text="Stop Live Boost", variant="danger")
+        self.home_boost_btn.config(text="Stop Live Boost", variant="danger")
+        self.live_badge.set_status("● WORKING · ACTIVE", "ok")
+        self.live_detail.config(text="Live Boost is WORKING — monitoring emulator engines & priorities.")
+        self.home_boost_val.config(text="● WORKING · ACTIVE", fg=SUCCESS)
+        self.home_boost_sub.config(text=f"Active for {', '.join(profs) or 'custom'}")
+        self.nav_items["live"].set_badge("● ON", "ok")
+        self.foot_status.config(text="Live Boost active", fg=SUCCESS)
+        self._refresh_live_checkbox_statuses()
+        self._update_home_snapshot()
         if auto:
             self.log("Auto-started Live Boost because an emulator engine was detected running.")
 
-    # ---- PresentMon FPS & Frame-Time actions
+    def _set_booster_idle(self):
+        self.btn_live.config(text="Start Live Boost", variant="primary")
+        self.home_boost_btn.config(text="Start Live Boost", variant="primary")
+        self.live_badge.set_status("○ STANDBY", "muted")
+        self.live_detail.config(text="Not running. Engine priorities restored to original Windows values.")
+        self.home_boost_val.config(text="Standby", fg=ACCENT_LAVENDER)
+        self.home_boost_sub.config(text="Ready to boost GameLoop / MuMu")
+        self.nav_items["live"].set_badge("", "muted")
+        self.foot_status.config(text="Live Boost stopped", fg=ON_SURFACE_VARIANT)
+        self._refresh_live_checkbox_statuses()
+        self._update_home_snapshot()
+
+    # ---- Bundled PresentMon FPS & Frame-Time Actions
+    def _reset_to_bundled_pm(self):
+        p, is_b = find_presentmon("")
+        if p:
+            self.pm_path = p
+            self.pm_is_bundled = is_b
+            self._save_cfg()
+            self._update_pm_idle_ui()
+            self.log(f"[PresentMon] Restored bundled Intel PresentMon at {self.pm_path}")
+        else:
+            self.log("[PresentMon] Bundled PresentMon.exe was not found in assets/ or executable.")
+
     def _refresh_target_procs(self):
         extra = {n.strip().lower() for n in self.extra_var.get().split(",") if n.strip()}
-        items = ["Auto (detected emulator engines)", "All visible presents"]
+        items = [
+            "Auto (emulators, fallback to active app)",
+            "Auto (GameLoop / MuMu engines only)",
+            "All visible presents",
+        ]
         if psutil:
             for proc in psutil.process_iter(["pid", "name"]):
                 try:
@@ -3127,56 +4221,57 @@ class App(tk.Tk):
     def _parse_target_choice(self, text):
         if text == "All visible presents":
             return "all", "All visible presents"
+        if text == "Auto (GameLoop / MuMu engines only)":
+            return "auto", "GameLoop / MuMu engines only"
+        if text == "Auto (emulators, fallback to active app)":
+            return "auto_fallback", "Auto (GameLoop / MuMu + desktop fallback)"
         m = re.match(r"^(.+?)\s+\(PID\s+(\d+)\)", text)
         if m:
             return f"pid:{m.group(2)}", text
-        if text == "Auto (detected emulator engines)":
-            return "auto", "Auto (GameLoop / MuMu engines)"
         return "name:" + text.strip(), text
 
     def browse_presentmon(self):
         p = filedialog.askopenfilename(
-            title="Select PresentMon.exe",
+            title="Select custom PresentMon.exe",
             filetypes=[("PresentMon Executable", "*.exe"), ("All Files", "*.*")],
         )
         if p:
             self.pm_path = Path(os.path.normpath(p))
+            self.pm_is_bundled = False
             self._save_cfg()
-            self.pm_pill.config(text="PRESENTMON READY", bg="#12243a", fg=ACCENT_CYAN, highlightbackground="#23466b")
-            self.pm_status_line.config(text=self._pm_path_text())
-            self.diag_pm_val.config(text="Ready", fg=ACCENT_CYAN)
-            self.log(f"[PresentMon] Configured path: {self.pm_path}")
+            self._update_pm_idle_ui()
+            self.log(f"[PresentMon] Using custom path: {self.pm_path}")
 
-    def download_presentmon(self):
-        if self.pm_downloading:
-            return
-        self.pm_downloading = True
-        self.btn_pm_dl.config(state="disabled", text="Downloading...")
-        threading.Thread(target=download_presentmon_worker, args=(self.q,), daemon=True).start()
+    def _on_home_pm_toggle(self, val):
+        running = bool(self.pm_monitor and self.pm_monitor.is_alive())
+        if val and not running:
+            self.toggle_pm()
+        elif not val and running:
+            self.toggle_pm()
 
-    def _draw_dl_bar(self, pct):
-        c = self.pm_dl_canvas
-        w = c.winfo_width()
-        if w < 20:
-            return
-        c.delete("all")
-        c.create_rectangle(0, 0, w, 5, fill=BG_INPUT, outline="")
-        if pct > 0:
-            c.create_rectangle(0, 0, int(w * min(100, pct) / 100.0), 5, fill=ACCENT, outline="")
+    def _on_pm_cb_toggle(self, val):
+        running = bool(self.pm_monitor and self.pm_monitor.is_alive())
+        if val and not running:
+            self.toggle_pm()
+        elif not val and running:
+            self.toggle_pm()
 
     def toggle_pm(self):
         if self.pm_monitor and self.pm_monitor.is_alive():
-            self.btn_pm_toggle.config(text="Stopping...")
+            self.btn_pm_toggle.config(text="Stopping...", variant="danger")
+            self.home_pm_btn.config(text="Stopping...", variant="danger")
             threading.Thread(target=self.pm_monitor.stop, daemon=True).start()
             return
         if not self.pm_path or not Path(self.pm_path).exists():
-            # Re-check automatically before asking user
-            self.pm_path = find_presentmon(self.cfg.get("presentmon_path", ""))
+            self.pm_path, self.pm_is_bundled = find_presentmon("")
         if not self.pm_path or not Path(self.pm_path).exists():
+            for cb in (self.pm_cb, self.home_cb_pm):
+                cb.set(False, notify=False)
+                cb.set_status("⚠ NOT FOUND", "warn")
             messagebox.showinfo(
                 APP,
-                "PresentMon.exe was not found.\n\nClick 'Download Official PresentMon' (free Intel open-source ETW tool) "
-                "or click 'Locate PresentMon.exe...' to select it manually.",
+                "PresentMon.exe was not found in the executable or assets folder.\n\n"
+                "Click 'Restore Bundled Copy' or 'Use Custom Exe...' on the FPS & Frame Time page.",
             )
             return
         self._refresh_target_procs()
@@ -3188,14 +4283,35 @@ class App(tk.Tk):
             "exe_path": str(self.pm_path),
             "target_mode": tmode,
             "target_label": tlabel,
-            "profiles": [p for p, v in self.prof_vars.items() if v.get()],
+            "profiles": [p for p, cb in self.prof_cbs.items() if cb.get()],
             "extra": {n.strip().lower() for n in self.extra_var.get().split(",") if n.strip()},
         })
         self.pm_monitor.start()
-        self.btn_pm_toggle.config(text="Stop Monitor", style="Danger.TButton")
-        self.pm_pill.config(text="CAPTURING ETW", bg="#102920", fg=COL_OK, highlightbackground="#1e5e42")
-        self.nav_bar.set_badge("fps", "●", ACCENT_CYAN)
-        self.diag_pm_val.config(text="Live", fg=COL_OK)
+        self.btn_pm_toggle.config(text="Stop Monitor", variant="danger")
+        self.home_pm_btn.config(text="Stop Monitor", variant="danger")
+        self.pm_cb.set(True, notify=False)
+        self.pm_cb.set_status("⚡ STARTING ETW...", "violet")
+        self.home_cb_pm.set(True, notify=False)
+        self.home_cb_pm.set_status("⚡ STARTING ETW...", "violet")
+        self.home_pm_val.config(text="⚡ Starting ETW...", fg=ACCENT_LAVENDER)
+
+    def _update_pm_idle_ui(self):
+        lbl = "● BUNDLED · READY" if (self.pm_path and self.pm_is_bundled) else ("● READY" if self.pm_path else "⚠ NOT FOUND")
+        tone = "ok" if self.pm_path else "warn"
+        self.btn_pm_toggle.config(text="Start Monitor", variant="primary")
+        self.home_pm_btn.config(text="Start FPS Monitor", variant="teal")
+        self.pm_cb.set(False, notify=False)
+        self.pm_cb.set_status(lbl, tone)
+        self.home_cb_pm.set(False, notify=False)
+        self.home_cb_pm.set_status(lbl, tone)
+        self.pm_status_line.config(text=self._pm_path_text(), fg=ON_SUCCESS_CONTAINER if self.pm_path else WARNING)
+        self.home_pm_val.config(text="Bundled · Ready" if self.pm_is_bundled else "Ready", fg=INFO)
+        self.home_pm_sub.config(text=f"Intel PresentMon {BUNDLED_PM_VERSION} inside exe" if self.pm_is_bundled else str(self.pm_path))
+        self.sb_pm_title.config(text="● PresentMon Bundled" if self.pm_is_bundled else "● PresentMon Ready",
+                                fg=ON_SUCCESS_CONTAINER if self.pm_path else WARNING)
+        self.sb_pm_sub.config(text=f"Intel {BUNDLED_PM_VERSION} built-in · ready" if self.pm_is_bundled else str(self.pm_path))
+        self.nav_items["fps"].set_badge("READY" if self.pm_path else "!", "teal" if self.pm_path else "warn")
+        self._update_home_snapshot()
 
     def export_pm_csv(self):
         p = filedialog.asksaveasfilename(
@@ -3234,8 +4350,23 @@ class App(tk.Tk):
                     self.log(msg[1])
                 elif kind == "diag":
                     self._on_diag_result(msg[1], msg[2])
+                elif kind == "fix_status":
+                    self._apply_fix_status_ui(msg[1])
+                elif kind == "cache_cleared":
+                    self.last_cache_note = msg[1]
+                    self._save_cfg()
+                elif kind == "fix_one_done":
+                    _, k, undo, log_line, raw_res = msg
+                    self._busy_fixes.discard(k)
+                    self.log(log_line)
+                    if "error" in raw_res.lower() or "failed" in raw_res.lower() or "needs" in raw_res.lower():
+                        tone = "warn" if "needs" in raw_res.lower() else "err"
+                        short = raw_res[:32].upper()
+                        for store in (self.fix_cbs, self.home_fix_cbs):
+                            if k in store:
+                                store[k].set_status(f"⚠ {short}", tone)
                 elif kind == "fixes_done":
-                    self._refresh_fix_badges()
+                    self.foot_status.config(text="Fixes updated · Verified", fg=SUCCESS)
                     self.run_diagnosis()
                 elif kind == "scan_done":
                     known, cand = msg[1], msg[2]
@@ -3253,27 +4384,14 @@ class App(tk.Tk):
                     self._on_pm_idle(msg[1])
                 elif kind == "pm_error":
                     self._on_pm_error(msg[1])
-                elif kind == "pm_dl_progress":
-                    self.pm_help_lbl.config(text=msg[2], fg=ACCENT_SOFT)
-                    self._draw_dl_bar(msg[1])
-                elif kind == "pm_dl_done":
-                    self._on_pm_dl_done(msg[1], msg[2])
         except queue.Empty:
             pass
 
-        if self.booster and not self.booster.is_alive() and self.live_pill.cget("text") == "BOOST ACTIVE":
+        if self.booster and not self.booster.is_alive() and self.btn_live.cget("text") == "Stop Live Boost":
             self._set_booster_idle()
         if self.pm_monitor and not self.pm_monitor.is_alive() and self.btn_pm_toggle.cget("text") == "Stop Monitor":
-            self.btn_pm_toggle.config(text="Start FPS Monitor", style="Accent.TButton")
-            self.nav_bar.set_badge("fps", "")
+            self._update_pm_idle_ui()
         self.after(90, self._poll)
-
-    def _set_booster_idle(self):
-        self.btn_live.config(text="Start Live Boost", style="Accent.TButton")
-        self.live_pill.config(text="STANDBY", fg=TEXT_DIM, bg=BG_ELEVATED, highlightbackground=BORDER)
-        self.nav_bar.set_badge("live", "")
-        self.diag_boost_val.config(text="Standby", fg=COL_OK)
-        self.diag_boost_sub.config(text="Ready when you play")
 
     def _on_diag_result(self, findings, emus):
         self.findings = findings
@@ -3285,120 +4403,115 @@ class App(tk.Tk):
         warn = sum(1 for f in findings if f["sev"] == "WARN")
         ok = sum(1 for f in findings if f["sev"] == "OK")
         checks = max(1, ok + warn + bad)
-        score = int(round(100.0 * (ok + 0.45 * warn) / checks))
-        self._health_score = max(5, min(100, score))
-        col = COL_OK if score >= 80 else (COL_WARN if score >= 55 else COL_BAD)
-        self.health_val.config(text=f"{self._health_score}%", fg=col)
+        score = max(5, min(100, int(round(100.0 * (ok + 0.45 * warn) / checks))))
+        self._health_score = score
+        col = SUCCESS if score >= 80 else (WARNING if score >= 55 else ERROR)
+
+        self.diag_bad_val.config(text=str(bad))
+        self.diag_warn_val.config(text=str(warn))
+        self.diag_ok_val.config(text=str(ok))
+        self.health_val.config(text=f"{score}%", fg=col)
+        self.home_health_val.config(text=f"{score}%", fg=col)
         self._draw_health_bar()
 
         issues = bad + warn
         if issues:
-            self.health_sub.config(text=f"{issues} item(s) need attention ({bad} critical)", fg=col)
-            self.diag_status.config(text=f"{issues} issue(s) need attention", fg=COL_WARN if not bad else COL_BAD)
+            sub_txt = f"{issues} item(s) need attention"
+            self.health_sub.config(text=f"{issues} issue(s) ({bad} critical)", fg=col)
+            self.home_health_sub.config(text=f"{issues} item(s) need attention", fg=col)
+            self.diag_status.config(text=sub_txt, fg=col)
+            self.home_diag_val.config(text=f"{issues} Issue{'s' if issues != 1 else ''}", fg=col)
         else:
-            self.health_sub.config(text="All checks passed", fg=COL_OK)
-            self.diag_status.config(text="No problems found", fg=COL_OK)
+            self.health_sub.config(text="All checks passed", fg=SUCCESS)
+            self.home_health_sub.config(text="All checks passed", fg=SUCCESS)
+            self.diag_status.config(text="All checks passed", fg=SUCCESS)
+            self.home_diag_val.config(text="All Clear", fg=SUCCESS)
 
         found_profs = [p for p, v in emus.items() if v]
-        if found_profs:
-            self.diag_emu_val.config(text=" + ".join(found_profs), fg=ACCENT_HI)
-            mumu_info = ""
-            if emus.get("MuMu Player"):
-                mumu_info = "MuMu: " + ("MuMuVMM" if "MuMuVMM" in mumu_core_label(emus["MuMu Player"]) else "Nemu")
-            self.diag_emu_sub.config(text=f"{len(self.detected_exes)} exe(s) found" + (f" · {mumu_info}" if mumu_info else ""))
-        else:
-            self.diag_emu_val.config(text="None found", fg=TEXT_DIM)
-            self.diag_emu_sub.config(text="Start emulator once or add exe")
-
-        self._update_admin_pill()
-        self._refresh_fix_badges()
-
-        # Optional Auto-start Live Boost when an emulator engine is already running
-        if self.opt_auto.get() and not self._auto_boost_tried and not (self.booster and self.booster.is_alive()):
-            eng_finding = next((f["detail"] for f in findings if f["title"] == "Engine processes running"), "")
-            if eng_finding and not eng_finding.startswith("none"):
-                self._auto_boost_tried = True
-                self.after(400, lambda: self.toggle_live(auto=True))
+        emu_txt = " + ".join(found_profs) if found_profs else "None detected yet"
+        mumu_info = ""
+        if emus.get("MuMu Player"):
+            mumu_info = "MuMu: " + ("MuMuVMM" if "MuMuVMM" in mumu_core_label(emus["MuMu Player"]) else "Nemu")
+        self.home_diag_sub.config(
+            text=f"{ok} passed · {len(self.detected_exes)} exe(s)" + (f" · {mumu_info}" if mumu_info else f" · {emu_txt}")
+        )
+        self.nav_items["diagnose"].set_badge(str(issues) if issues else "✓", "warn" if issues else "ok")
+        self._update_admin_sidebar()
+        self._update_home_snapshot()
+        if self.cfg.get("auto_boost", False):
+            self.after(300, self._maybe_auto_boost)
 
     def _on_live_stats(self, s):
+        self._last_live_stats = s
         self.hist_total.append(s["total"])
         self.hist_eng.append(s["eng_cpu"])
         self.lv_syscpu_v.config(text=f"{s['total']:.1f}%")
         self.lv_ram_v.config(text=f"{s['ram']:.1f}%")
         self.lv_ram_s.config(text=f"{s.get('ram_used_gb', 0):.1f} / {s.get('ram_total_gb', 0):.1f} GB")
         per = "  ".join(f"{k}: {v}" for k, v in s["counts"].items()) or "none running"
-        self.lv_eng_v.config(text=f"{s['eng_cpu']:.1f}%", fg=COL_OK if s["counts"] else TEXT_DIM)
+        self.lv_eng_v.config(text=f"{s['eng_cpu']:.1f}%", fg=SUCCESS if s["counts"] else ON_SURFACE_VARIANT)
         self.lv_eng_s.config(text=f"{s['eng_mem'] / (1024 ** 2):,.0f} MB · {per}")
-        self.lv_stall_v.config(text=str(s["hitches"]), fg=COL_WARN if s["hitches"] > 3 else COL_OK)
+        self.lv_stall_v.config(text=str(s["hitches"]), fg=WARNING if s["hitches"] > 3 else SUCCESS)
         self.lv_stall_s.config(text=f"worst overshoot {s['worst']:.0f} ms")
         self.lv_cnt_v.config(text=f"{s['boosted']} / {s['lowered']}")
-        self.diag_boost_sub.config(text=f"{s['boosted']} boosted · {s['eng_cpu']:.1f}% engine CPU")
+        self.lv_cnt_s.config(text="boosted / lowered")
+        if self.booster and self.booster.is_alive():
+            self.live_detail.config(
+                text=f"WORKING · Boosted {s['boosted']} engine process(es) · {s['eng_cpu']:.1f}% engine CPU · {s['lowered']} background lowered · {s['hitches']} stall(s)/min."
+            )
+            self.home_boost_sub.config(text=f"{s['boosted']} boosted · {s['eng_cpu']:.1f}% engine CPU")
 
-        # Update active engine process table
         self.eng_tree.delete(*self.eng_tree.get_children())
         for row in s.get("engines", []):
             self.eng_tree.insert(
-                "",
-                "end",
+                "", "end",
                 values=(
-                    row["pid"],
-                    row["name"],
-                    row["profile"],
-                    row["priority"],
-                    row["ecoqos"],
-                    f"{row['cpu']:.1f}%",
-                    f"{row['ram_mb']:,.0f}",
+                    row["pid"], row["name"], row["profile"], row["priority"],
+                    row["ecoqos"], f"{row['cpu']:.1f}%", f"{row['ram_mb']:,.0f}",
                 ),
             )
-        if self.nav_bar.active_key == "live":
+        self._refresh_live_checkbox_statuses(s.get("counts", {}), running=True)
+        self._update_home_snapshot()
+        if self.nav_items["live"].active:
             self._draw_live_chart()
 
     def _on_pm_status(self, state, text):
         if state == "running":
-            self.pm_pill.config(text="CAPTURING ETW", bg="#102920", fg=COL_OK, highlightbackground="#1e5e42")
-            self.pm_status_line.config(text=text, fg=COL_OK)
+            self.pm_cb.set(True, notify=False)
+            self.pm_cb.set_status("● WORKING · CAPTURING", "ok")
+            self.home_cb_pm.set(True, notify=False)
+            self.home_cb_pm.set_status("● WORKING · CAPTURING", "ok")
+            self.pm_status_line.config(text=text, fg=SUCCESS)
             self.pm_target_lbl.config(text="Listening for frames...")
+            self.home_pm_val.config(text="● WORKING · LIVE", fg=SUCCESS)
+            self.home_pm_sub.config(text="Capturing Windows ETW frame times")
+            self.sb_pm_title.config(text="● PresentMon Working", fg=ON_SUCCESS_CONTAINER)
+            self.nav_items["fps"].set_badge("● LIVE", "ok")
         elif state == "stopped":
-            self.btn_pm_toggle.config(text="Start FPS Monitor", style="Accent.TButton")
-            self.pm_pill.config(
-                text="PRESENTMON READY" if self.pm_path else "PRESENTMON NOT FOUND",
-                bg="#12243a" if self.pm_path else "#2b2112",
-                fg=ACCENT_CYAN if self.pm_path else COL_WARN,
-                highlightbackground="#23466b" if self.pm_path else "#5c4519",
-            )
-            self.pm_status_line.config(text=self._pm_path_text(), fg=TEXT_DIM)
-            self.nav_bar.set_badge("fps", "")
+            self._update_pm_idle_ui()
             self.pm_presenters_lbl.config(text="Detected presenters: none yet", fg=TEXT_MUTED)
-            self.diag_pm_val.config(text="Ready" if self.pm_path else "Setup", fg=ACCENT_CYAN if self.pm_path else COL_WARN)
-            self.diag_pm_sub.config(text="Open FPS tab to monitor")
         else:
-            self.pm_status_line.config(text=text, fg=ACCENT_HI)
+            self.pm_status_line.config(text=text, fg=ACCENT_LAVENDER)
 
     def _on_pm_error(self, err_msg):
-        self.btn_pm_toggle.config(text="Start FPS Monitor", style="Accent.TButton")
-        self.pm_pill.config(text="MONITOR ERROR", bg="#2b1322", fg=COL_BAD, highlightbackground="#5c223b")
-        self.pm_status_line.config(text=err_msg, fg=COL_BAD)
-        self.nav_bar.set_badge("fps", "!", COL_BAD)
-        self.diag_pm_val.config(text="Error", fg=COL_BAD)
-        self.diag_pm_sub.config(text="Check FPS & Frame Time tab")
+        self.btn_pm_toggle.config(text="Start Monitor", variant="primary")
+        self.home_pm_btn.config(text="Start FPS Monitor", variant="teal")
+        self.pm_cb.set(False, notify=False)
+        self.pm_cb.set_status("⚠ ERROR (see log)", "err")
+        self.home_cb_pm.set(False, notify=False)
+        self.home_cb_pm.set_status("⚠ ERROR", "err")
+        self.pm_status_line.config(text=err_msg, fg=ERROR)
+        self.home_pm_val.config(text="⚠ Monitor Error", fg=ERROR)
+        self.home_pm_sub.config(text="Run as Administrator for ETW capture")
+        self.nav_items["fps"].set_badge("!", "err")
         self.log(f"[PresentMon] ERROR: {err_msg}")
-
-    def _on_pm_dl_done(self, ok, info):
-        self.pm_downloading = False
-        self.btn_pm_dl.config(state="normal", text="Download Official PresentMon")
-        if ok:
-            self.pm_path = Path(info)
-            self._save_cfg()
-            self.pm_pill.config(text="PRESENTMON READY", bg="#12243a", fg=ACCENT_CYAN, highlightbackground="#23466b")
-            self.pm_status_line.config(text=self._pm_path_text(), fg=COL_OK)
-            self.pm_help_lbl.config(text=f"Installed official Intel PresentMon at: {self.pm_path}", fg=COL_OK)
-            self._draw_dl_bar(100)
-            self.diag_pm_val.config(text="Ready", fg=ACCENT_CYAN)
-            self.log(f"[PresentMon] {self.pm_help_lbl.cget('text')}")
-        else:
-            self.pm_help_lbl.config(text=info, fg=COL_BAD)
-            self._draw_dl_bar(0)
-            self.log(f"[PresentMon] {info}")
+        if IS_WIN and not is_admin() and ("admin" in err_msg.lower() or "privilege" in err_msg.lower() or "access" in err_msg.lower()):
+            if messagebox.askyesno(
+                APP,
+                "PresentMon is bundled and ready, but Windows requires Administrator privileges to start the ETW frame-time trace.\n\n"
+                "Restart Render Smooth as Administrator now?",
+            ):
+                self._admin()
 
     def _format_presenters(self, proc_list):
         if not proc_list:
@@ -3413,7 +4526,9 @@ class App(tk.Tk):
 
     def _on_pm_idle(self, info):
         self.pm_target_lbl.config(text=info.get("active_target", "Waiting for frames..."))
-        self.pm_presenters_lbl.config(text=self._format_presenters(info.get("proc_list", [])), fg=TEXT_DIM)
+        self.pm_presenters_lbl.config(text=self._format_presenters(info.get("proc_list", [])), fg=ON_SURFACE_VARIANT)
+        self.pm_cb.set_status("● WORKING · WAITING", "info")
+        self.home_cb_pm.set_status("● WORKING · WAITING", "info")
         if self.pm_last_stats is None:
             self.pm_fps_sub.config(text=f"Elapsed {info.get('elapsed_s', 0)} s · {info.get('total_seen', 0)} raw presents")
 
@@ -3422,15 +4537,14 @@ class App(tk.Tk):
         for ft in s.get("ft_hist", [])[-12:]:
             self.pm_ft_hist.append(ft)
         self.pm_fps_hist.append(s["fps"])
-        # Append frame samples to CSV export buffer
         base_idx = len(self.pm_csv_rows) + 1
         for k, (ft, is_st) in enumerate(s.get("ft_hist", [])[-12:], start=base_idx):
             self.pm_csv_rows.append(f"{k},{ft:.3f},{int(is_st)}")
 
-        self.pm_fps_val.config(text=f"{s['fps']:.1f} FPS", fg=ACCENT_CYAN)
+        self.pm_fps_val.config(text=f"{s['fps']:.1f} FPS", fg=INFO)
         self.pm_fps_sub.config(text=f"Avg: {s['avg_fps']:.1f} FPS")
 
-        low_col = COL_OK if s["low1_fps"] >= 55 else (COL_WARN if s["low1_fps"] >= 30 else COL_BAD)
+        low_col = SUCCESS if s["low1_fps"] >= 55 else (WARNING if s["low1_fps"] >= 30 else ERROR)
         self.pm_low1_val.config(text=f"{s['low1_fps']:.1f} FPS", fg=low_col)
         self.pm_low1_sub.config(text=f"0.1% Low: {s['low01_fps']:.1f} FPS")
 
@@ -3440,11 +4554,11 @@ class App(tk.Tk):
         self.pm_p99_val.config(text=f"{s['p99_ms']:.2f} ms")
         self.pm_p99_sub.config(text=f"P95: {s['p95_ms']:.2f} ms")
 
-        sc_col = COL_OK if s["smooth_score"] >= 80 else (COL_WARN if s["smooth_score"] >= 60 else COL_BAD)
+        sc_col = SUCCESS if s["smooth_score"] >= 80 else (WARNING if s["smooth_score"] >= 60 else ERROR)
         self.pm_jitter_val.config(text=f"{s['jitter_ms']:.2f} ms", fg=sc_col)
         self.pm_jitter_sub.config(text=f"Smoothness: {s['smooth_score']}/100")
 
-        st_col = COL_OK if s["stutters"] == 0 else (COL_WARN if s["stutter_pct"] < 3.0 else COL_BAD)
+        st_col = SUCCESS if s["stutters"] == 0 else (WARNING if s["stutter_pct"] < 3.0 else ERROR)
         self.pm_stut_val.config(text=str(s["stutters"]), fg=st_col)
         self.pm_stut_sub.config(text=f"{s['stutter_pct']:.2f}% · {s['frames']} frames")
 
@@ -3452,10 +4566,15 @@ class App(tk.Tk):
         mode_txt = s.get("present_mode") or "--"
         self.pm_mode_badge.config(text=f"Present Mode: {mode_txt}  |  GPU Busy: {gpu_txt}")
         self.pm_target_lbl.config(text=f"{s.get('active_target', '--')}  ({s.get('total_seen', 0):,} frames)")
-        self.pm_presenters_lbl.config(text=self._format_presenters(s.get("proc_list", [])), fg=ACCENT_HI)
+        self.pm_presenters_lbl.config(text=self._format_presenters(s.get("proc_list", [])), fg=ACCENT_LAVENDER)
 
-        self.diag_pm_val.config(text=f"{s['fps']:.0f} FPS", fg=ACCENT_CYAN)
-        self.diag_pm_sub.config(text=f"{s['avg_ms']:.1f} ms · 1% Low {s['low1_fps']:.0f}")
+        live_badge = f"● WORKING ({s['fps']:.1f} FPS)"
+        self.pm_cb.set(True, notify=False)
+        self.pm_cb.set_status(live_badge, "ok")
+        self.home_cb_pm.set(True, notify=False)
+        self.home_cb_pm.set_status(live_badge, "ok")
+        self.home_pm_val.config(text=f"{s['fps']:.1f} FPS", fg=INFO)
+        self.home_pm_sub.config(text=f"{s['avg_ms']:.1f} ms · 1% Low {s['low1_fps']:.1f} · Smooth {s['smooth_score']}/100")
 
         self.lv_pm_readout.config(
             text=(
@@ -3463,10 +4582,26 @@ class App(tk.Tk):
                 f"Frame {s['avg_ms']:.2f} ms (P99 {s['p99_ms']:.2f} ms)  ·  "
                 f"Jitter {s['jitter_ms']:.2f} ms  ·  Stutters {s['stutters']}  ·  Smooth {s['smooth_score']}/100"
             ),
-            fg=ACCENT_CYAN,
+            fg=ON_SECONDARY_CONTAINER,
         )
-        if self.nav_bar.active_key == "fps":
+        self._update_home_snapshot()
+        if self.nav_items["fps"].active:
             self._draw_fps_charts()
+
+    def _update_home_snapshot(self):
+        st = self._last_live_stats
+        applied_n = sum(1 for v in self.fix_status_map.values() if v[0])
+        total_f = len(FIXES)
+        boost_txt = "ACTIVE" if (self.booster and self.booster.is_alive()) else "Standby"
+        if self.pm_monitor and self.pm_monitor.is_alive() and self.pm_last_stats:
+            pm_txt = f"{self.pm_last_stats['fps']:.1f} FPS ({self.pm_last_stats['avg_ms']:.1f} ms)"
+        elif self.pm_path:
+            pm_txt = f"Bundled Ready ({BUNDLED_PM_VERSION})"
+        else:
+            pm_txt = "Not found"
+        self.home_snap_txt.config(
+            text=f"CPU: {st['total']:.1f}%   ·   RAM: {st['ram']:.1f}%   ·   Boost: {boost_txt}   ·   PresentMon: {pm_txt}   ·   Fixes Working: {applied_n}/{total_f}"
+        )
 
     # ========================================================================= CANVAS CHARTS
     def _draw_live_chart(self):
@@ -3483,7 +4618,7 @@ class App(tk.Tk):
             c.create_line(pad_l, y, pad_l + gw, y, fill=GRAPH_GRID)
             c.create_text(pad_l - 5, y, text=f"{pct}%", anchor="e", fill=TEXT_MUTED, font=(self.f_mono, 7))
 
-        for hist, col in ((self.hist_total, "#d8cee8"), (self.hist_eng, ACCENT)):
+        for hist, col in ((self.hist_total, "#E9DDFF"), (self.hist_eng, PRIMARY_GLOW)):
             n = len(hist)
             if n < 2:
                 continue
@@ -3505,20 +4640,18 @@ class App(tk.Tk):
         w, h = c.winfo_width(), c.winfo_height()
         if w < 80 or h < 60:
             return
-        pad_l, pad_r, pad_t, pad_b = 42, 12, 10, 18
+        pad_l, pad_r, pad_t, pad_b = 44, 12, 10, 18
         gw = max(10, w - pad_l - pad_r)
         gh = max(10, h - pad_t - pad_b)
 
         data = list(self.pm_ft_hist)
         peak = max((ft for ft, _ in data), default=33.33)
-        # Scale y-axis cleanly to at least 33.3 ms (or dynamic ceiling in nice steps)
         y_max = max(33.33, min(100.0, math.ceil(peak * 1.2 / 10.0) * 10.0))
 
-        # Gridlines + FPS budget reference lines (120 / 60 / 30 FPS)
         for ms_val, lbl, col in (
-            (8.33, "120 FPS · 8.3ms", "#3b2a5c"),
-            (16.67, "60 FPS · 16.7ms", "#274e63"),
-            (33.33, "30 FPS · 33.3ms", "#4a2d45"),
+            (8.33, "120 FPS · 8.3ms", "#35255A"),
+            (16.67, "60 FPS · 16.7ms", "#134E4A"),
+            (33.33, "30 FPS · 33.3ms", "#4C1D3D"),
         ):
             if ms_val <= y_max:
                 y = pad_t + gh * (1.0 - ms_val / y_max)
@@ -3530,9 +4663,9 @@ class App(tk.Tk):
             c.create_text(
                 pad_l + gw / 2,
                 pad_t + gh / 2,
-                text="Start PresentMon Monitor to view real-time frame times",
-                fill=TEXT_MUTED,
-                font=(self.f_ui, 10),
+                text="Bundled PresentMon ready — click the checkbox or 'Start Monitor' to plot real-time frame times",
+                fill=ON_SURFACE_VARIANT,
+                font=(self.f_ui, 9),
             )
             return
 
@@ -3544,24 +4677,21 @@ class App(tk.Tk):
             y = pad_t + gh * (1.0 - min(y_max, ft) / y_max)
             coords.append((x, y, ft, is_stut))
 
-        # Filled area under curve for crisp depth
         poly = [coords[0][0], base_y]
         for x, y, _, _ in coords:
             poly += [x, y]
         poly += [coords[-1][0], base_y]
-        c.create_polygon(*poly, fill="#1d1033", outline="")
+        c.create_polygon(*poly, fill="#21103B", outline="")
 
-        # Frame-time line + stutter spike dots
         line_pts = []
         for x, y, _, _ in coords:
             line_pts += [x, y]
-        c.create_line(*line_pts, fill=ACCENT_HI, width=2)
+        c.create_line(*line_pts, fill=ACCENT_LAVENDER, width=2)
         for x, y, ft, is_stut in coords:
             if is_stut:
-                c.create_oval(x - 3, y - 3, x + 3, y + 3, fill=COL_BAD, outline="#ffffff")
-        last_ft = coords[-1][2]
-        c.create_text(pad_l + 6, pad_t + 6, text=f"{last_ft:.2f} ms", anchor="nw",
-                      fill=ACCENT_SOFT, font=(self.f_mono, 9, "bold"))
+                c.create_oval(x - 3, y - 3, x + 3, y + 3, fill=ERROR, outline="#ffffff")
+        c.create_text(pad_l + 6, pad_t + 6, text=f"{coords[-1][2]:.2f} ms", anchor="nw",
+                      fill=ACCENT_LAVENDER, font=(self.f_mono, 9, "bold"))
 
     def _draw_fps_trend(self):
         c = self.fps_canvas
@@ -3594,7 +4724,7 @@ class App(tk.Tk):
             y = pad_t + gh * (1.0 - min(y_max, v) / y_max)
             pts += [x, y]
         if len(pts) >= 4:
-            c.create_line(*pts, fill=ACCENT_CYAN, width=2)
+            c.create_line(*pts, fill=INFO, width=2)
 
     def _draw_ft_histogram(self):
         c = self.hist_canvas
@@ -3619,16 +4749,36 @@ class App(tk.Tk):
             bh = int(gh * (frac ** 0.75)) if cnt else 1
             x0 = int(i * slot + 2)
             x1 = x0 + bar_w
-            col = COL_OK if i <= 4 else (ACCENT if i <= 6 else (COL_WARN if i <= 7 else COL_BAD))
+            col = SUCCESS if i <= 4 else (PRIMARY_GLOW if i <= 6 else (WARNING if i <= 7 else ERROR))
             c.create_rectangle(x0, pad_t + gh - bh, x1, pad_t + gh, fill=col, outline="")
             c.create_text((x0 + x1) / 2, h - 7, text=lbl, fill=TEXT_MUTED, font=(self.f_mono, 6))
 
-    # ---- legacy helper preserved for compatibility
     def _draw(self):
         self._draw_live_chart()
 
 
+def _enable_windows_dpi_awareness():
+    if not IS_WIN:
+        return
+    try:
+        u32 = ctypes.windll.user32
+        try:
+            u32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+            return
+        except Exception:
+            pass
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+            return
+        except Exception:
+            pass
+        u32.SetProcessDPIAware()
+    except Exception:
+        pass
+
+
 def main():
+    _enable_windows_dpi_awareness()
     if psutil is None:
         r = tk.Tk()
         r.withdraw()
