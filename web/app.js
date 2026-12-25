@@ -61,6 +61,10 @@
   /* ------------------------------------------------------------ navigation */
   function go(page) {
     document.body.dataset.page = page; // the root-level media layer shows only on Home
+    // The live video plays only on Home; other pages show the frozen poster behind the glass.
+    const hv = $("#hero-video");
+    if (page === "home") { if (hv.getAttribute("data-src") && !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) hv.play().catch(() => {}); }
+    else hv.pause();
     $$(".page").forEach((p) => p.classList.toggle("active", p.id === "page-" + page));
     $$(".tab").forEach((t) => t.classList.toggle("active", t.dataset.go === page));
     $("#main").scrollTop = 0;
@@ -97,6 +101,7 @@
     $("#st-glass").checked = !!S.glass_on;
     $("#st-glass-px").value = S.glass_px;
     $("#st-glass-val").textContent = S.glass_px + "px";
+    fillSliders();
     applyTheme(S.theme_id, S.theme_dim, true);
     renderSettings();
     renderFixes();
@@ -153,6 +158,7 @@
       </button>`).join("");
     $("#dim").value = Math.round(S.theme_dim * 100);
     $("#dim-val").textContent = Math.round(S.theme_dim * 100) + "%";
+    fillSliders();
     renderThemeCards();
   }
 
@@ -175,6 +181,13 @@
 
   /* ------------------------------------------------------------ UI glass blur */
   let glassSaveTimer = null;
+  function fillSliders() {
+    document.querySelectorAll("input[type=range].slider").forEach((el) => {
+      const pct = ((el.value - el.min) / (el.max - el.min)) * 100;
+      el.style.setProperty("--fill", pct + "%");
+    });
+  }
+  document.addEventListener("input", (e) => { if (e.target.matches && e.target.matches("input[type=range].slider")) fillSliders(); });
   function applyGlass(on, px) {
     document.documentElement.classList.toggle("glass-off", !on);
     document.documentElement.style.setProperty("--glass-blur", Math.max(0, Math.min(30, Number(px) || 0)) + "px");
