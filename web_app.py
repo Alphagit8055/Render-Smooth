@@ -504,6 +504,24 @@ def _find_browser():
     for c in cands:
         if str(c) and c.is_file():
             return c
+    # Edge can live outside the default folders (custom install, other drive).
+    # Ask the Windows App Paths registry key, then fall back to PATH.
+    if os.name == "nt":
+        import winreg
+        for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+            for exe in ("msedge.exe", "chrome.exe"):
+                try:
+                    with winreg.OpenKey(hive, rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe}") as k:
+                        reg_path = winreg.QueryValue(k, None)
+                except OSError:
+                    continue
+                if reg_path and Path(reg_path).is_file():
+                    return Path(reg_path)
+    import shutil
+    for name in ("msedge", "chrome"):
+        found = shutil.which(name)
+        if found:
+            return Path(found)
     return None
 
 
