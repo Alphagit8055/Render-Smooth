@@ -674,6 +674,8 @@ def _host_webview2(url, user_data_dir, title, icon_path):
         _wv2_log(f"controller callback: hr={hr_text(hr)} ctrl={ctrl}")
         if hr < 0 or not ctrl:
             return fail(f"WebView2 could not create its window (HRESULT {hr_text(hr)}).")
+        # The pointer is only valid during this call; keep our own reference (IUnknown::AddRef).
+        _com_call(ctrl, 1, ctypes.c_ulong, [])
         state["ctrl"] = ctrl
         out = ctypes.c_void_p()
         _com_call(ctrl, 25, HRESULT, [ctypes.POINTER(ctypes.c_void_p)], ctypes.byref(out))
@@ -743,6 +745,8 @@ def _host_webview2(url, user_data_dir, title, icon_path):
                 "The WebView2 Runtime was not found or could not start (HRESULT "
                 f"{hr_text(hr)}). Install the Microsoft Edge WebView2 Runtime from "
                 "https://developer.microsoft.com/microsoft-edge/webview2/ and try again.")
+        # Keep our own reference: WebView2 releases its pointer when this callback returns.
+        _com_call(env, 1, ctypes.c_ulong, [])  # IUnknown::AddRef
         state["env"] = env
         # ICoreWebView2Environment::CreateCoreWebView2Controller(parent, handler)
         hr2 = _com_call(env, 3, HRESULT, [wt.HWND, ctypes.c_void_p], state["hwnd"], ctrl_handler)
