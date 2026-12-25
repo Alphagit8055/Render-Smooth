@@ -40,6 +40,7 @@ import csv
 import ctypes
 import datetime
 import hashlib
+import io
 import json
 import math
 import os
@@ -52,7 +53,9 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import urllib.request
+import zipfile
 import webbrowser
 from collections import deque
 from ctypes import wintypes
@@ -60,6 +63,11 @@ from pathlib import Path
 import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import filedialog, messagebox, ttk
+
+try:
+    from PIL import Image, ImageTk  # bundled Pillow: used for dimmed theme video frames
+except Exception:  # pragma: no cover
+    Image = ImageTk = None
 
 try:
     import psutil
@@ -292,11 +300,166 @@ def asset(name):
     return candidates[0]
 
 
+# --------------------------------------------------------------------------- themes
+# 9 Homepage themes: 1 static PNG + 8 looping videos. Video frames are packed by the
+# build step into assets' themes.pak (JPEG frames, 20 fps) and decoded in-process with
+# Pillow -- no native video DLL, no external player window, no injection.
+THEMES = [
+    {"id": "neon", "name": "Render Smooth Neon", "kind": "png", "src": "header banner.png",
+     "preview": "theme_previews/theme_1_neon_banner.png", "pak": None},
+    {"id": "shadow", "name": "Shadow Protocol", "kind": "video", "src": "video.mp4",
+     "preview": "theme_previews/theme_2_shadow_protocol.png", "pak": "shadow"},
+    {"id": "six_eyes", "name": "Six Eyes Limitless", "kind": "video", "src": "video 2.mp4",
+     "preview": "theme_previews/theme_3_six_eyes.png", "pak": "six_eyes"},
+    {"id": "venom", "name": "Venom Eclipse", "kind": "video", "src": "video 3.mp4",
+     "preview": "theme_previews/theme_4_venom_eclipse.png", "pak": "venom"},
+    {"id": "crimson", "name": "Crimson Ronin", "kind": "video", "src": "video 4.mp4",
+     "preview": "theme_previews/theme_5_crimson_ronin.png", "pak": "crimson"},
+    {"id": "violet", "name": "Violet Eclipse Blade", "kind": "video", "src": "video 5.mp4",
+     "preview": "theme_previews/theme_6_violet_blade.png", "pak": "violet"},
+    {"id": "golden", "name": "Golden Dragon Archer", "kind": "video", "src": "video 6.mp4",
+     "preview": "theme_previews/theme_7_golden_archer.png", "pak": "golden"},
+    {"id": "void", "name": "Void Sovereign", "kind": "video", "src": "video 7.mp4",
+     "preview": "theme_previews/theme_8_void_sovereign.png", "pak": "void"},
+    {"id": "ember", "name": "Ember Crown", "kind": "video", "src": "video 8.mp4",
+     "preview": "theme_previews/theme_9_ember_crown.png", "pak": "ember"},
+]
+THEME_BY_ID = {t["id"]: t for t in THEMES}
+DEFAULT_THEME = "neon"
+DEFAULT_THEME_DIM = 0.55
+
+
+def theme_pak_path():
+    return asset("themes.pak")
+
+
+def _cover(im, w, h):
+    """Scale to fill w x h (keeping aspect) and center-crop -- CSS 'object-fit: cover'."""
+    iw, ih = im.size
+    sc = max(w / iw, h / ih)
+    nw, nh = max(w, round(iw * sc)), max(h, round(ih * sc))
+    r = im.resize((nw, nh), Image.Resampling.BILINEAR)
+    left, top = (nw - w) // 2, (nh - h) // 2
+    return r.crop((left, top, left + w, top + h))
+
+
+class ThemeStage:
+    """Full-bleed dimmed background player drawn on a Tk Canvas (in-process, silent, seamless loop)."""
+
+    FPS = 20
+
+    def __init__(self, canvas, image_id):
+        self.cv = canvas
+        self.img_id = image_id
+        self.dim = DEFAULT_THEME_DIM
+        self.theme = None
+        self.names = []
+        self.idx = 0
+        self.src_img = None
+        self.zf = None
+        self.manifest = {}
+        self._pak_tried = False
+        self.w = self.h = 0
+        self.job = None
+        self.playing = False
+        self.photo = None
+
+    def _open_pak(self):
+        if not self._pak_tried:
+            self._pak_tried = True
+            try:
+                self.zf = zipfile.ZipFile(theme_pak_path())
+                self.manifest = json.loads(self.zf.read("manifest.json").decode("utf-8"))
+            except Exception:
+                self.zf = None
+        return self.zf is not None
+
+    def set_theme(self, theme):
+        self.pause()
+        self.theme = theme
+        self.idx = 0
+        self.names = []
+        self.src_img = None
+        if theme["kind"] == "video" and Image is not None and self._open_pak():
+            n = int(self.manifest.get("frames", {}).get(theme["pak"], 0))
+            if n > 0:
+                self.names = [f"{theme['pak']}/{i:05d}.jpg" for i in range(n)]
+        if not self.names and Image is not None:
+            # Static fallback: the PNG theme itself, or the preview frame if the pak is absent (source runs)
+            for rel in ((theme["src"],) if theme["kind"] == "png" else (theme["preview"],)):
+                try:
+                    self.src_img = Image.open(asset(rel)).convert("RGB")
+                    break
+                except Exception:
+                    self.src_img = None
+        self._render()
+        if self.names:
+            self.play()
+
+    def set_dim(self, d):
+        self.dim = max(0.0, min(0.9, float(d)))
+        self._render()
+
+    def on_resize(self, w, h):
+        if (w, h) != (self.w, self.h):
+            self.w, self.h = w, h
+            self._render()
+
+    def _render(self):
+        if Image is None or self.w < 4 or self.h < 4:
+            return
+        base = None
+        try:
+            if self.names:
+                base = Image.open(io.BytesIO(self.zf.read(self.names[self.idx]))).convert("RGB")
+            else:
+                base = self.src_img
+            if base is None:
+                return
+            fitted = _cover(base, self.w, self.h)
+            if self.dim > 0:
+                fitted = Image.blend(fitted, Image.new("RGB", fitted.size, (0, 0, 0)), self.dim)
+            self.photo = ImageTk.PhotoImage(fitted)
+            self.cv.itemconfigure(self.img_id, image=self.photo)
+            self.cv.coords(self.img_id, 0, 0)
+        except Exception:
+            # Never let a bad frame take the window down: drop to static/blank.
+            self.names = []
+            self.playing = False
+
+    def play(self):
+        if self.playing or not self.names:
+            return
+        self.playing = True
+        self._tick()
+
+    def pause(self):
+        self.playing = False
+        if self.job is not None:
+            try:
+                self.cv.after_cancel(self.job)
+            except Exception:
+                pass
+            self.job = None
+
+    def _tick(self):
+        self.job = None
+        if not self.playing:
+            return
+        self._render()
+        if self.names:
+            self.idx = (self.idx + 1) % len(self.names)
+            self.job = self.cv.after(int(1000 / self.FPS), self._tick)
+        else:
+            self.playing = False
+
+
 # --------------------------------------------------------------------------- helpers
 def run(cmd, timeout=25):
     try:
         p = subprocess.run(
             cmd,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=timeout,
@@ -1013,6 +1176,7 @@ class PresentMonMonitor(threading.Thread):
             cflags = 0x08000000 if IS_WIN else 0
             self.proc = subprocess.Popen(
                 cmd,
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
@@ -1900,6 +2064,7 @@ class SmoothCheckBox(tk.Frame):
             highlightthickness=0,
             bd=0,
             cursor="hand2",
+            takefocus=1,
         )
         self.box_canvas.pack(side="left", padx=(0, 8))
 
@@ -1925,6 +2090,8 @@ class SmoothCheckBox(tk.Frame):
             w.bind("<Button-1>", self._clicked)
             w.bind("<Enter>", lambda _e: self._set_hover(True))
             w.bind("<Leave>", lambda _e: self._set_hover(False))
+        self.box_canvas.bind("<space>", self._clicked)
+        self.box_canvas.bind("<Return>", self._clicked)
 
         self._draw_box()
 
@@ -2126,9 +2293,17 @@ class App(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title(f"{APP} {VERSION}  ·  by {DEV}  ({HANDLE_TAG})")
-        self.geometry("1240x800")
-        self.minsize(1040, 700)
         self.configure(bg=SURFACE)
+        try:
+            sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+        except Exception:
+            sw, sh = 1280, 760
+        win_w = min(1220, max(960, sw - 64))
+        win_h = min(790, max(600, sh - 76))
+        pos_x = max(0, (sw - win_w) // 2)
+        pos_y = max(0, (sh - win_h) // 2 - 12)
+        self.geometry(f"{win_w}x{win_h}+{pos_x}+{pos_y}")
+        self.minsize(min(980, max(860, sw - 40)), min(630, max(560, sh - 60)))
 
         self.q = queue.Queue()
         self.cfg = load_config()
@@ -2164,6 +2339,16 @@ class App(tk.Tk):
         self._side_logo_img = None
         self._home_logo_img = None
         self._home_banner_img = None
+        self._stage = None
+        self.theme_cards = {}
+        self._theme_previews = {}
+        self.theme_id = self.cfg.get("theme_id", DEFAULT_THEME)
+        if self.theme_id not in THEME_BY_ID:
+            self.theme_id = DEFAULT_THEME
+        try:
+            self.theme_dim = max(0.0, min(0.85, float(self.cfg.get("theme_dim", DEFAULT_THEME_DIM))))
+        except (TypeError, ValueError):
+            self.theme_dim = DEFAULT_THEME_DIM
 
         # Widget registries (populated in _build_*_page)
         self.nav_items = {}
@@ -2389,6 +2574,8 @@ class App(tk.Tk):
         self._build_footer(shell)
 
         self._switch_page("home")
+        self._stage.set_theme(THEME_BY_ID[self.theme_id])
+        self._refresh_theme_ui()
 
     def _build_sidebar(self, parent):
         sb = tk.Frame(parent, bg=SURFACE_CONTAINER_LOW, width=238,
@@ -2439,6 +2626,7 @@ class App(tk.Tk):
             ("diagnose",   "◎", "Diagnose"),
             ("fps",        "◈", "FPS & Frame Time"),
             ("fixes",      "☑", "Fixes"),
+            ("themes",     "▣", "Themes"),
             ("live",       "⚡", "Live Boost"),
             ("log",        "≡", "Activity Log"),
         ]
@@ -2552,6 +2740,13 @@ class App(tk.Tk):
         self.scroll_pages["settings"] = sp_set
         self._build_settings_page(sp_set.inner)
 
+        # Page 8: THEME SELECTION (9 themes: 1 PNG + 8 videos, with previews)
+        sp_themes = ScrollablePage(self.workspace, SURFACE)
+        sp_themes.grid(row=0, column=0, sticky="nsew")
+        self.pages["themes"] = sp_themes
+        self.scroll_pages["themes"] = sp_themes
+        self._build_themes_page(sp_themes.inner)
+
     def _build_footer(self, parent):
         foot = tk.Frame(parent, bg=SURFACE_CONTAINER_LOW, padx=16, pady=6,
                         highlightthickness=1, highlightbackground=OUTLINE_VARIANT)
@@ -2579,6 +2774,11 @@ class App(tk.Tk):
                 page.grid_remove()
         if key in self.scroll_pages:
             self.scroll_pages[key].bind_scroll_children()
+        if self._stage is not None:
+            if key == "home":
+                self._stage.play()
+            else:
+                self._stage.pause()  # stop decoding frames when off the Homepage
         if key == "home":
             self.after(30, self._draw_home_health_bar)
         elif key == "fps":
@@ -2590,9 +2790,29 @@ class App(tk.Tk):
     def _build_home_page(self, p):
         p.grid_columnconfigure(0, weight=1)
 
+        # Full-width dimmed theme stage (video / PNG) -- replaces the old static banner image
+        self.home_stage = tk.Canvas(p, height=250, bg="#05030a", highlightthickness=0, bd=0)
+        self.home_stage.grid(row=0, column=0, sticky="ew", pady=(0, 10))
+        self._stage_img = self.home_stage.create_image(0, 0, anchor="nw")
+        self._stage_title = self.home_stage.create_text(
+            24, 200, anchor="sw", text="RENDER SMOOTH 3.0", fill="#F5EEFB",
+            font=(self.f_ui, 24, "bold"))
+        self._stage_sub = self.home_stage.create_text(
+            26, 232, anchor="sw", text="", fill="#C084FC", font=(self.f_ui, 10, "bold"))
+        self.home_stage.bind("<Configure>", self._on_stage_cfg)
+        self._stage = ThemeStage(self.home_stage, self._stage_img)
+        self._stage.set_dim(self.theme_dim)
+
+        # Theme Selection button (below the stage, opens the Theme page)
+        tbar = tk.Frame(p, bg=SURFACE)
+        tbar.grid(row=1, column=0, sticky="ew", pady=(0, 12))
+        self.home_theme_btn = PrimaryButton(tbar, "", lambda: self._switch_page("themes"),
+                                            variant="primary", padx=16, pady=8)
+        self.home_theme_btn.pack(anchor="w")
+
         # Hero Banner Card (Render Smooth 3.0 branding + Health Score)
         hero = self._card(p, bg=SURFACE_CONTAINER, border=OUTLINE, padx=18, pady=14)
-        hero.grid(row=0, column=0, sticky="ew", pady=(0, 12))
+        hero.grid(row=2, column=0, sticky="ew", pady=(0, 12))
         hero.grid_columnconfigure(0, weight=1)
 
         hleft = tk.Frame(hero, bg=SURFACE_CONTAINER)
@@ -2639,7 +2859,7 @@ class App(tk.Tk):
 
         # Row 1: 4 Live Status Overview Cards
         ov = tk.Frame(p, bg=SURFACE)
-        ov.grid(row=1, column=0, sticky="ew", pady=(0, 12))
+        ov.grid(row=3, column=0, sticky="ew", pady=(0, 12))
         for i in range(4):
             ov.grid_columnconfigure(i, weight=1, uniform="home_ov")
 
@@ -2701,7 +2921,7 @@ class App(tk.Tk):
 
         # Row 2: Interactive Quick Controls Card (WORKING CHECKBOXES + LIVE STATUS INDICATORS!)
         qcard = self._card(p, bg=SURFACE_CONTAINER, border=OUTLINE, padx=16, pady=13)
-        qcard.grid(row=2, column=0, sticky="ew", pady=(0, 12))
+        qcard.grid(row=4, column=0, sticky="ew", pady=(0, 12))
         qcard.grid_columnconfigure(0, weight=1)
         qcard.grid_columnconfigure(1, weight=1)
 
@@ -2798,7 +3018,7 @@ class App(tk.Tk):
 
         # Row 3: Live Telemetry & System Snapshot Strip
         snap = self._card(p, bg=SURFACE_CONTAINER, border=OUTLINE_VARIANT, padx=14, pady=10)
-        snap.grid(row=3, column=0, sticky="ew", pady=(0, 4))
+        snap.grid(row=5, column=0, sticky="ew", pady=(0, 4))
         sh = tk.Frame(snap, bg=SURFACE_CONTAINER)
         sh.pack(fill="x")
         tk.Label(sh, text="LIVE STATUS SNAPSHOT", bg=SURFACE_CONTAINER, fg=ACCENT_LAVENDER,
@@ -2825,6 +3045,110 @@ class App(tk.Tk):
             c.create_rectangle(0, 0, fw, 7, fill=col, outline="")
 
     # ========================================================================= PAGE 2: DIAGNOSE
+    def _on_stage_cfg(self, e):
+        try:
+            self._stage.on_resize(e.width, e.height)
+            self.home_stage.coords(self._stage_title, 24, e.height - 34)
+            self.home_stage.coords(self._stage_sub, 26, e.height - 12)
+        except Exception:
+            pass
+
+    def _theme_meta(self):
+        th = THEME_BY_ID[self.theme_id]
+        return th, ("VIDEO LOOP" if th["kind"] == "video" else "STATIC PNG")
+
+    def _refresh_theme_ui(self):
+        th, kind = self._theme_meta()
+        try:
+            self.home_theme_btn.config(text=f"🎬  Theme Selection  ·  {th['name']}  ›")
+            self.home_stage.itemconfigure(self._stage_sub, text=f"THEME · {th['name'].upper()}  ·  {kind}")
+        except Exception:
+            pass
+        for tid, (card, btn) in self.theme_cards.items():
+            active = (tid == self.theme_id)
+            try:
+                card.config(highlightbackground=PRIMARY if active else OUTLINE_VARIANT,
+                            highlightcolor=PRIMARY if active else OUTLINE_VARIANT,
+                            highlightthickness=2 if active else 1)
+                btn.config(text="✔  Active" if active else "Select this theme")
+            except Exception:
+                pass
+        if hasattr(self, "theme_now_lbl"):
+            self.theme_now_lbl.config(text=f"Active: {th['name']}  ({kind.lower()})")
+
+    def _apply_theme(self, tid):
+        th = THEME_BY_ID.get(tid)
+        if not th:
+            return
+        self.theme_id = tid
+        if self._stage is not None:
+            self._stage.set_theme(th)
+        self._refresh_theme_ui()
+        self._save_cfg()
+        self.log(f"Theme set to {th['name']}")
+
+    def _on_dim_change(self, value):
+        try:
+            self.theme_dim = max(0.0, min(0.85, int(float(value)) / 100.0))
+        except (TypeError, ValueError):
+            return
+        if self._stage is not None:
+            self._stage.set_dim(self.theme_dim)
+
+    def _build_themes_page(self, p):
+        p.grid_columnconfigure(0, weight=1)
+        hdr = self._card(p, bg=SURFACE_CONTAINER, border=OUTLINE, padx=18, pady=14)
+        hdr.grid(row=0, column=0, sticky="ew", pady=(0, 12))
+        tk.Label(hdr, text="Theme Selection", bg=SURFACE_CONTAINER, fg=ON_SURFACE,
+                 font=(self.f_ui, 18, "bold")).pack(anchor="w")
+        tk.Label(hdr, text="9 themes: 1 static PNG + 8 looping videos. The selected theme plays full-bleed on the "
+                           "Homepage, dimmed so text stays readable. Click a card to apply it instantly.",
+                 bg=SURFACE_CONTAINER, fg=ON_SURFACE_VARIANT, font=(self.f_ui, 9),
+                 wraplength=820, justify="left").pack(anchor="w", pady=(4, 10))
+        row = tk.Frame(hdr, bg=SURFACE_CONTAINER)
+        row.pack(anchor="w", fill="x")
+        self.theme_now_lbl = tk.Label(row, text="", bg=SURFACE_CONTAINER, fg=ACCENT_LAVENDER,
+                                      font=(self.f_ui, 10, "bold"))
+        self.theme_now_lbl.pack(side="left")
+        tk.Label(row, text="   Dimming", bg=SURFACE_CONTAINER, fg=ON_SURFACE_VARIANT,
+                 font=(self.f_ui, 9)).pack(side="left", padx=(24, 6))
+        scale = tk.Scale(row, from_=0, to=85, orient="horizontal", length=240, showvalue=True,
+                         bg=SURFACE_CONTAINER, fg=ON_SURFACE, troughcolor=SURFACE_CONTAINER_HIGH,
+                         highlightthickness=0, bd=0, activebackground=PRIMARY, command=self._on_dim_change)
+        scale.set(int(round(self.theme_dim * 100)))
+        scale.pack(side="left")
+
+        grid = tk.Frame(p, bg=SURFACE)
+        grid.grid(row=1, column=0, sticky="ew")
+        for c in range(3):
+            grid.grid_columnconfigure(c, weight=1, uniform="themes")
+        for i, th in enumerate(THEMES):
+            r, c = divmod(i, 3)
+            card = self._card(grid, bg=SURFACE_CONTAINER, border=OUTLINE_VARIANT, padx=10, pady=10)
+            card.grid(row=r, column=c, sticky="nsew", padx=6, pady=6)
+            pv = None
+            try:
+                pv = tk.PhotoImage(file=str(asset(th["preview"])))
+            except Exception:
+                pv = None
+            self._theme_previews[th["id"]] = pv
+            img_lbl = tk.Label(card, image=pv, text="" if pv else th["name"], bg=SURFACE_CONTAINER_HIGH,
+                               fg=ON_SURFACE, cursor="hand2", compound="center")
+            img_lbl.pack(fill="x")
+            name = tk.Label(card, text=f"{i + 1}. {th['name']}", bg=SURFACE_CONTAINER, fg=ON_SURFACE,
+                            font=(self.f_ui, 11, "bold"), anchor="w", cursor="hand2")
+            name.pack(anchor="w", fill="x", pady=(8, 0))
+            kind = "PNG  ·  static image" if th["kind"] == "png" else "VIDEO  ·  looping background"
+            tk.Label(card, text=kind, bg=SURFACE_CONTAINER, fg=ACCENT_LAVENDER,
+                     font=(self.f_ui, 8, "bold"), anchor="w").pack(anchor="w", fill="x")
+            btn = PrimaryButton(card, "Select this theme", lambda t=th["id"]: self._apply_theme(t),
+                                variant="ghost", padx=12, pady=6)
+            btn.pack(anchor="w", pady=(8, 0))
+            for w in (img_lbl, name):
+                w.bind("<Button-1>", lambda _e, t=th["id"]: self._apply_theme(t))
+            self.theme_cards[th["id"]] = (card, btn)
+        self._refresh_theme_ui()
+
     def _build_diag_page(self, p):
         for c in range(4):
             p.grid_columnconfigure(c, weight=1, uniform="diag_top")
@@ -3692,6 +4016,8 @@ class App(tk.Tk):
             "custom_exes": list(self.custom_exes),
             "presentmon_path": str(self.pm_path) if (self.pm_path and not self.pm_is_bundled) else "",
             "last_cache_clear": self.last_cache_note,
+            "theme_id": self.theme_id,
+            "theme_dim": round(self.theme_dim, 2),
         })
 
     def _close(self):
@@ -4492,6 +4818,13 @@ class App(tk.Tk):
         self.home_pm_sub.config(text="Run as Administrator for ETW capture")
         self.nav_items["fps"].set_badge("!", "err")
         self.log(f"[PresentMon] ERROR: {err_msg}")
+        if IS_WIN and not is_admin() and ("admin" in err_msg.lower() or "privilege" in err_msg.lower() or "access" in err_msg.lower()):
+            if messagebox.askyesno(
+                APP,
+                "PresentMon is bundled and ready, but Windows requires Administrator privileges to start the ETW frame-time trace.\n\n"
+                "Restart Render Smooth as Administrator now?",
+            ):
+                self._admin()
 
     def _format_presenters(self, proc_list):
         if not proc_list:
@@ -4737,13 +5070,64 @@ class App(tk.Tk):
         self._draw_live_chart()
 
 
-def main():
-    if psutil is None:
+def _enable_windows_dpi_awareness():
+    if not IS_WIN:
+        return
+    try:
+        u32 = ctypes.windll.user32
+        try:
+            u32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+            return
+        except Exception:
+            pass
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+            return
+        except Exception:
+            pass
+        u32.SetProcessDPIAware()
+    except Exception:
+        pass
+
+
+def _crash_log(text):
+    """Append a startup/runtime crash to %APPDATA%\\RenderSmooth\\crash.log and return its path."""
+    path = DATA_DIR / "crash.log"
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(f"\n[{datetime.datetime.now():%Y-%m-%d %H:%M:%S}] {APP} {VERSION}\n{text}\n")
+    except OSError:
+        pass
+    return path
+
+
+def _show_fatal(text, path):
+    try:
         r = tk.Tk()
         r.withdraw()
-        messagebox.showerror(APP, "The 'psutil' package is missing.\nRun:  pip install psutil")
-        return
-    App().mainloop()
+        messagebox.showerror(APP, f"{APP} could not start.\n\n{text[-700:]}\n\nFull details: {path}")
+        r.destroy()
+    except Exception:
+        pass
+
+
+def main():
+    try:
+        _enable_windows_dpi_awareness()
+        if psutil is None:
+            r = tk.Tk()
+            r.withdraw()
+            messagebox.showerror(APP, "The 'psutil' package is missing.\nRun:  pip install psutil")
+            return
+        App().mainloop()
+    except SystemExit:
+        raise
+    except BaseException:
+        details = traceback.format_exc()
+        path = _crash_log(details)
+        _show_fatal(details, path)
+        raise
 
 
 if __name__ == "__main__":
