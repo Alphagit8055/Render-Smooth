@@ -621,6 +621,10 @@ def _host_webview2(url, user_data_dir, title, icon_path):
     user32.SendMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
     user32.SendMessageW.restype = LRESULT
     user32.GetSystemMetrics.argtypes = [ctypes.c_int]
+    user32.SetTimer.argtypes = [wt.HWND, ctypes.c_size_t, wt.UINT, ctypes.c_void_p]
+    user32.SetTimer.restype = ctypes.c_size_t
+    user32.KillTimer.argtypes = [wt.HWND, ctypes.c_size_t]
+    ole32.CoTaskMemFree.argtypes = [ctypes.c_void_p]
     gdi32.CreateSolidBrush.argtypes = [wt.DWORD]
     gdi32.CreateSolidBrush.restype = wt.HANDLE
     kernel32.GetModuleHandleW.argtypes = [wt.LPCWSTR]
@@ -681,8 +685,53 @@ def _host_webview2(url, user_data_dir, title, icon_path):
         hr_nav = _com_call(out.value, 15, HRESULT, [ctypes.c_void_p, ctypes.POINTER(ctypes.c_longlong)],
                            nav_handler, ctypes.byref(token))  # add_NavigationCompleted
         _wv2_log(f"add_NavigationCompleted: hr={hr_text(hr_nav)}")
+        for index, handler, name in ((7, nav_start_handler, "add_NavigationStarting"),
+                                     (25, fail_handler, "add_ProcessFailed")):
+            tok = ctypes.c_longlong(0)
+            rc = _com_call(out.value, index, HRESULT, [ctypes.c_void_p, ctypes.POINTER(ctypes.c_longlong)],
+                           handler, ctypes.byref(tok))
+            _wv2_log(f"{name}: hr={hr_text(rc)}")
         hr_go = _com_call(out.value, 5, HRESULT, [ctypes.c_wchar_p], url)  # ICoreWebView2::Navigate
         _wv2_log(f"Navigate: hr={hr_text(hr_go)}")
+        user32.SetTimer(state["hwnd"], 1, 3000, None)  # log the page state every 3 s for 12 s
+
+    def read_lpwstr(ptr):
+        """Read and free a COM-allocated wide string (LPWSTR out-parameter)."""
+        if not ptr:
+            return ""
+        text = ctypes.wstring_at(ptr)
+        ole32.CoTaskMemFree(ptr)
+        return text
+
+    def on_navigation_starting(sender, args):
+        uri = ctypes.c_void_p()
+        _com_call(args, 3, HRESULT, [ctypes.POINTER(ctypes.c_void_p)], ctypes.byref(uri))  # get_Uri
+        _wv2_log(f"navigation starting: {read_lpwstr(uri.value)}")
+
+    def on_process_failed(sender, args):
+        kind = ctypes.c_int(0)
+        _com_call(args, 3, HRESULT, [ctypes.POINTER(ctypes.c_int)], ctypes.byref(kind))  # get_ProcessFailedKind
+        _wv2_log(f"WEBVIEW PROCESS FAILED: kind={kind.value}")
+
+    def log_source(tag):
+        if not state["webview"]:
+            return
+        src = ctypes.c_void_p()
+        _com_call(state["webview"], 4, HRESULT, [ctypes.POINTER(ctypes.c_void_p)], ctypes.byref(src))  # get_Source
+        _wv2_log(f"{tag}: source={read_lpwstr(src.value)!r}")
+
+    def on_tick():
+        state["ticks"] = state.get("ticks", 0) + 1
+        log_source(f"tick {state['ticks']}")
+        if state["ticks"] >= 4:
+            user32.KillTimer(state["hwnd"], 1)
+
+    nav_start_handler, nav_start_keep = _com_object(on_navigation_starting, [ctypes.c_void_p, ctypes.c_void_p],
+                                                    on_callback_error)
+    keep.append(nav_start_keep)
+    fail_handler, fail_keep = _com_object(on_process_failed, [ctypes.c_void_p, ctypes.c_void_p],
+                                          on_callback_error)
+    keep.append(fail_keep)
 
     ctrl_handler, ctrl_keep = _com_object(on_controller, [HRESULT, ctypes.c_void_p], on_callback_error)
     keep.append(ctrl_keep)
@@ -711,6 +760,9 @@ def _host_webview2(url, user_data_dir, title, icon_path):
             return 0
         if msg == _WV2_WM_CLOSE:
             user32.DestroyWindow(hwnd)
+            return 0
+        if msg == 0x0113:  # WM_TIMER
+            on_tick()
             return 0
         if msg == _WV2_WM_DESTROY:
             user32.PostQuitMessage(0)
@@ -782,6 +834,14 @@ def _run_app(api: "Api"):
     srv, base = _start_server(api)
     profile = core.DATA_DIR / "webui"
     try:
+        # Check the local UI server answers before WebView2 is asked to load it.
+        try:
+            import urllib.request
+            with urllib.request.urlopen(f"{base}/index.html", timeout=5) as resp:
+                body = resp.read()
+            _wv2_log(f"server check: HTTP {resp.status}, {len(body)} bytes, web_dir={WEB_DIR} exists={WEB_DIR.is_dir()}")
+        except Exception as exc:
+            _wv2_log(f"server check failed: {exc!r} web_dir={WEB_DIR} exists={WEB_DIR.is_dir()}")
         _host_webview2(f"{base}/index.html", profile, core.APP, core.asset("logo.ico"))
     finally:
         # Closing the window stops every background job cleanly.
