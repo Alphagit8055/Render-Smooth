@@ -297,7 +297,7 @@ def main():
                 "PresentMon.exe", "assets\\logo.ico", "web\\index.html", "web\\app.js", "web\\app.css",
                 "assets\\hd\\video_hd.mp4", "assets\\hd\\video_8_hd.mp4", "WebView2Loader.dll"):
         assert key in keys, f"missing entry: {key}"
-    assert sum(1 for k in keys if k.startswith("assets\\hd\\") and k.endswith(".mp4")) == 8, "8 theme videos expected"
+    assert sum(1 for k in keys if k.startswith("assets\\hd\\") and k.endswith(".mp4")) == 9, "9 theme videos expected"
     assert sum(1 for k in keys if k.startswith("assets\\theme_previews\\")) == 9
     rs = arch.extract("rendersmooth")
     assert rs[:4] == b"\xe3\x00\x00\x00", rs[:4].hex()

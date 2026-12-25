@@ -12,7 +12,7 @@ import av
 ASSETS = pathlib.Path(__file__).resolve().parents[2] / "assets"
 OUT = ASSETS / "hd"
 W, H = 1920, 1080
-SRC = ["video.mp4", "video 2.mp4", "video 3.mp4", "video 4.mp4",
+SRC = ["main.mp4", "video.mp4", "video 2.mp4", "video 3.mp4", "video 4.mp4",
        "video 5.mp4", "video 6.mp4", "video 7.mp4", "video 8.mp4"]
 
 
