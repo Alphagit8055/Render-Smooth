@@ -9,6 +9,7 @@
 @font-face { font-family: "JetBrains Mono"; font-weight: 700; src: url("fonts/jetbrains-mono-latin-700-normal.woff2") format("woff2"); font-display: swap; }
 
 :root {
+  color-scheme: dark;
   --surface: #0B0714;
   --on-surface: #F5EEFB;
   --on-surface-variant: #A89EC0;
@@ -251,8 +252,10 @@ td.r, th.r { text-align: right; }
 .exe-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; background: var(--surface-low);
   border: 1px solid var(--outline-variant); font-family: "JetBrains Mono", monospace; font-size: 12px; word-break: break-all; }
 .exe-item .spacer { flex: 1; }
-input.text { width: 100%; padding: 9px 12px; border-radius: 12px; background: var(--surface-low); border: 1px solid var(--outline); outline: none; }
-input.text:focus { border-color: var(--primary-glow); }
+input.text, select.text { width: 100%; padding: 9px 12px; border-radius: 12px; background: var(--surface-low); border: 1px solid var(--outline); color: var(--on-surface); outline: none; }
+input.text:focus, select.text:focus { border-color: var(--primary-glow); }
+select.text { cursor: pointer; }
+select.text option { background-color: var(--surface-container); color: var(--on-surface); }
 
 /* ------------------------------------------------ footer */
 footer { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: flex; justify-content: space-between; align-items: center;
@@ -292,4 +295,16 @@ main { scrollbar-width: thin; scrollbar-color: rgba(168,85,247,.45) transparent;
 main::-webkit-scrollbar { width: 10px; }
 main::-webkit-scrollbar-track { background: transparent; }
 main::-webkit-scrollbar-thumb { background: rgba(168,85,247,.42); border-radius: 999px; border: 3px solid transparent; background-clip: padding-box; }
+
+/* Balanced poster drift & Static performance mode */
+@keyframes posterDrift {
+  0%, 100% { transform: scale(1.04) translate3d(0, 0, 0); }
+  50% { transform: scale(1.07) translate3d(-1%, -1%, 0); }
+}
+body.hero-drift[data-page="home"] #hero-poster { animation: posterDrift 24s ease-in-out infinite; }
+body.perf-static *, body.perf-static *::before, body.perf-static *::after {
+  animation: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
 main::-webkit-scrollbar-thumb:hover { background: rgba(168,85,247,.72); background-clip: padding-box; }

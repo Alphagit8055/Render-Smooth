@@ -6,31 +6,41 @@
   <title>Render Smooth 3.0</title>
   <link rel="icon" href="/assets/logo.ico">
   <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="header.css">
   <link rel="stylesheet" href="glass.css">
 </head>
 <body data-page="home">
   <div class="hero-bg" id="hero-bg" aria-hidden="true">
     <img class="hero-media" id="hero-poster" alt="" src="">
-    <video class="hero-media" id="hero-video" muted loop playsinline autoplay preload="auto"></video>
+    <video class="hero-media" id="hero-video" muted loop playsinline preload="metadata"></video>
     <div class="hero-dim" id="hero-dim"></div>
     <div class="hero-fade"></div>
   </div>
-  <header class="topbar" id="topbar">
-    <div class="brand">
-      <img src="/assets/logo_64.png" alt="">
-      <div><b>RENDER SMOOTH</b><small id="ver">v3.0</small></div>
+  <div class="header-hotzone" id="header-hotzone"><button class="hotzone-btn" id="hotzone-btn" type="button" aria-label="Show navigation"></button></div>
+  <header class="topbar state-expanded" id="topbar" role="navigation">
+    <div class="expanded-wrap">
+      <div class="brand">
+        <img src="/assets/logo_64.png" alt="">
+        <div><b>RENDER SMOOTH</b><small id="ver">v3.0</small></div>
+      </div>
+      <nav class="tabs">
+        <button class="tab active" data-go="home">Home</button>
+        <button class="tab" data-go="diagnose">Diagnose</button>
+        <button class="tab" data-go="fps">FPS &amp; Frame Time</button>
+        <button class="tab" data-go="fixes">Fixes</button>
+        <button class="tab" data-go="live">Live Boost</button>
+        <button class="tab" data-go="log">Activity Log</button>
+        <button class="tab" data-go="themes">Themes</button>
+        <button class="tab" data-go="settings">Settings</button>
+      </nav>
+      <span class="admin-pill" id="admin">ADMINISTRATOR</span>
     </div>
-    <nav class="tabs">
-      <button class="tab active" data-go="home">Home</button>
-      <button class="tab" data-go="diagnose">Diagnose</button>
-      <button class="tab" data-go="fps">FPS &amp; Frame Time</button>
-      <button class="tab" data-go="fixes">Fixes</button>
-      <button class="tab" data-go="live">Live Boost</button>
-      <button class="tab" data-go="log">Activity Log</button>
-      <button class="tab" data-go="themes">Themes</button>
-      <button class="tab" data-go="settings">Settings</button>
-    </nav>
-    <span class="admin-pill" id="admin">ADMINISTRATOR</span>
+    <button class="island-btn" id="island-btn" type="button" aria-expanded="true">
+      <img class="island-orb" src="/assets/logo_64.png" alt="">
+      <span class="island-section" id="island-section">Home</span>
+      <span class="island-fps"><span class="island-dot"></span><span id="island-fps-val">-- FPS</span></span>
+      <span class="island-progress" aria-hidden="true"><i></i></span>
+    </button>
   </header>
 
   <main id="main">
@@ -204,19 +214,24 @@
             <label class="check"><input type="checkbox" id="st-boost"><span class="txt"><b>Raise engine priority</b><span>Used by Live Boost.</span></span></label>
             <label class="check"><input type="checkbox" id="st-lower"><span class="txt"><b>Lower noisy background apps</b><span>Used by Live Boost.</span></span></label>
             <label class="check"><input type="checkbox" id="st-glass"><span class="txt"><b>Window glass</b><span>Windows backdrop on every page except Home.</span></span></label>
+            <label class="check"><input type="checkbox" id="st-glass-debug"><span class="txt"><b>Glass debug</b><span>Hide media and force transparent body for chain isolation.</span></span></label>
+            <label class="check"><input type="checkbox" id="st-adaptive-header" checked><span class="txt"><b>Adaptive header</b><span>Dynamic-Island morph on scroll.</span></span></label>
+            <label class="check"><input type="checkbox" id="st-hide-600" checked><span class="txt"><b>Hide completely after 600px</b><span>Auto-hide island after scrolling past 600px.</span></span></label>
           </div>
+          <div style="margin-top:14px"><div class="label" style="margin-bottom:6px">Visual quality</div>
+            <select class="text" id="st-quality">
+              <option value="full">Full (animated video)</option>
+              <option value="balanced">Balanced (poster + subtle drift)</option>
+              <option value="static">Static (performance, no blur)</option>
+            </select></div>
           <div style="margin-top:14px"><div class="label" style="margin-bottom:6px">Glass mode</div>
             <select class="text" id="st-glass-mode">
-              <option value="auto">Auto (best for this Windows)</option>
-              <option value="acrylic-system">Acrylic (Windows 11 22H2+)</option>
-              <option value="mica">Mica (Windows 11)</option>
-              <option value="acrylic">Acrylic (Windows 10 1803+)</option>
-              <option value="blur">Blur (older Windows)</option>
-              <option value="off">Off (solid)</option>
+              <option value="auto">Auto</option>
+              <option value="acrylic-system">System Acrylic</option>
+              <option value="acrylic">Composition Acrylic</option>
+              <option value="off">Off</option>
             </select>
             <div class="muted" id="st-glass-status" style="font-size:12px;margin-top:6px">Resolved: —</div></div>
-          <div style="margin-top:14px"><div class="label" style="margin-bottom:6px">Tint strength <span id="st-glass-val" class="mono">62%</span></div>
-            <input class="slider" type="range" min="0" max="100" id="st-glass-alpha"></div>
           <div style="margin-top:14px"><div class="label" style="margin-bottom:6px">Extra process names (comma separated)</div>
             <input class="text" id="st-extra" placeholder="e.g. myemulator.exe"></div>
           <div class="row" style="margin-top:12px"><button class="btn primary sm" id="st-save">Save preferences</button><span class="muted" id="st-msg"></span></div>
@@ -254,6 +269,7 @@
     <span>SAFE BY DESIGN · No DLL injection · No render hooks · No emulator memory/file edits · Anti-cheat protected · All fixes reversible &nbsp;·&nbsp; <a id="tg">Alpha N · @Alpha0NemesiSS</a></span>
   </footer>
 
+  <script src="header.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

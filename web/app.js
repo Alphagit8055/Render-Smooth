@@ -16,14 +16,19 @@
   let diagFilter = "all";
   let diagFindings = [];
   let lastStats = null;
+  let lastFps = null;
   let ftHist = [];
+  const FT_RING = new Float32Array(120);
+  let ftRingLen = 0, chartRaf = 0, chartDirty = false;
+  let qualityMode = "full";
+  const MAX_LOG_ROWS = 200;
   let pmOn = false, boostOn = false;
   let themeSaveTimer = null;
 
   /* ------------------------------------------------------------ api plumbing */
   const RPC_METHODS = ["bootstrap", "poll", "run_diagnosis", "sync_fix_status", "apply_fixes", "undo_all_fixes",
-    "confirm_hyperv", "add_exe", "remove_exe", "save_settings", "set_theme", "set_boost",
-    "set_monitor", "scan_procs", "export_text", "open_telegram", "clear_cache_note"];
+    "confirm_hyperv", "add_exe", "remove_exe", "save_settings", "set_theme", "set_glass", "set_window_glass",
+    "set_boost", "set_monitor", "scan_procs", "export_text", "open_telegram", "clear_cache_note"];
 
   // Calls the Python backend over the loopback JSON bridge (POST /rpc/<method>).
   function rpcShim() {
@@ -59,17 +64,41 @@
   function footer(msg) { $("#foot-status").textContent = msg; }
 
   /* ------------------------------------------------------------ navigation */
+  function applyQuality(q) {
+    qualityMode = (q === "balanced" || q === "static") ? q : "full";
+    document.body.classList.toggle("perf-static", qualityMode === "static");
+    document.body.classList.toggle("hero-drift", qualityMode === "balanced");
+    const hv = $("#hero-video");
+    if (hv) {
+      const onHome = document.body.dataset.page === "home";
+      const dsrc = hv.getAttribute("data-src");
+      if (qualityMode === "full" && dsrc) {
+        if (!hv.getAttribute("src")) hv.src = dsrc;
+        hv.classList.remove("hidden");
+        if (onHome && !document.hidden && !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) {
+          hv.play().catch(() => {});
+        } else {
+          hv.pause();
+        }
+      } else {
+        hv.pause();
+        hv.classList.add("hidden");
+      }
+    }
+  }
+
   function go(page) {
     document.body.dataset.page = page; // the root-level media layer shows only on Home
     setWindowGlass(page);
-    // The live video plays only on Home.
-    const hv = $("#hero-video");
-    if (page === "home") { if (hv.getAttribute("data-src") && !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) hv.play().catch(() => {}); }
-    else hv.pause();
+    applyQuality(qualityMode);
     $$(".page").forEach((p) => p.classList.toggle("active", p.id === "page-" + page));
     $$(".tab").forEach((t) => t.classList.toggle("active", t.dataset.go === page));
     $("#main").scrollTop = 0;
-    if (page === "fps") syncPm();
+    if (window.RSHeader) {
+      const tab = $(`.tab[data-go="${page}"]`);
+      window.RSHeader.setSection(tab ? tab.textContent.trim() : page);
+    }
+    if (page === "fps") { syncPm(); scheduleChart(); }
     if (page === "log") renderLogCount();
   }
 
@@ -99,19 +128,33 @@
     $("#st-pm").textContent = S.presentmon.ready ? (S.presentmon.bundled ? "Bundled Intel PresentMon · ready" : "Custom path · ready") : "NOT FOUND";
     renderThemes();
     $("#st-glass").checked = !!S.glass_on;
+    $("#st-glass-debug").checked = !!S.glass_debug;
+    document.body.classList.toggle("glass-debug", !!S.glass_debug);
     $("#st-glass-mode").value = S.glass_mode || "auto";
-    $("#st-glass-alpha").value = Math.round((S.glass_alpha == null ? 0.62 : S.glass_alpha) * 100);
     fillSliders();
-    $("#st-glass-val").textContent = $("#st-glass-alpha").value + "%";
+    glassStatus({ mode: S.glass_resolved || "—", build: S.glass_build || "—" });
     setWindowGlass(document.body.dataset.page);
+    $("#st-adaptive-header").checked = S.adaptive_header !== false;
+    $("#st-hide-600").checked = S.hide_600 !== false;
+    $("#st-quality").value = S.quality || "full";
+    applyQuality($("#st-quality").value);
+    if (window.RSHeader) {
+      window.RSHeader.init({ getFps: () => lastFps });
+      window.RSHeader.setOptions({ enabled: $("#st-adaptive-header").checked, hideAfter600: $("#st-hide-600").checked });
+    }
     fillSliders();
     applyTheme(S.theme_id, S.theme_dim, true);
     renderSettings();
     renderFixes();
     renderProfiles();
     setInterval(poll, 350);
-    runDiagnosisQuiet();
-    syncFixes();
+    // Defer background diagnosis and sync until after first paint.
+    requestAnimationFrame(() => setTimeout(() => { runDiagnosisQuiet(); syncFixes(); }, 0));
+    document.addEventListener("visibilitychange", () => {
+      applyQuality(qualityMode);
+      if (document.hidden && chartRaf) { cancelAnimationFrame(chartRaf); chartRaf = 0; }
+      else if (!document.hidden && document.body.dataset.page === "fps") scheduleChart();
+    });
   }
 
   /* ------------------------------------------------------------ themes & hero */
@@ -130,21 +173,20 @@
     $("#hero-dim").style.setProperty("--dim-pct", Math.round(Math.max(0, Math.min(0.85, dim)) * 60) + "%");
     $("#theme-chip").textContent = "Theme: " + t.name;
     const reduceMotion = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-    if (t.video) {
+    if (t.video && qualityMode === "full") {
       const src = assetUrl(t.video);
       if (v.getAttribute("data-src") !== src) {
         v.setAttribute("data-src", src);
         v.src = src;
-        v.classList.remove("hidden");
         v.onerror = () => { v.classList.add("hidden"); v.removeAttribute("src"); };
       }
       v.classList.remove("hidden");
-      // Reduced motion: keep the poster still (CSS also hides the video).
-      if (reduceMotion) v.pause(); else v.play().catch(() => {});
+      if (reduceMotion || document.hidden || document.body.dataset.page !== "home") v.pause(); else v.play().catch(() => {});
     } else {
+      if (t.video) v.setAttribute("data-src", assetUrl(t.video));
+      else v.removeAttribute("data-src");
       v.pause();
       v.removeAttribute("src");
-      v.removeAttribute("data-src");
       v.classList.add("hidden");
     }
     if (!initial) footer("Theme set to " + t.name + ".");
@@ -209,20 +251,24 @@
   let glassSaveTimer = null;
   function saveGlass() {
     S.glass_mode = $("#st-glass-mode").value;
-    S.glass_alpha = Number($("#st-glass-alpha").value) / 100;
-    return api.set_glass(S.glass_on, S.glass_mode, S.glass_alpha).then(glassStatus).catch(() => {});
+    S.glass_debug = $("#st-glass-debug").checked;
+    document.body.classList.toggle("glass-debug", !!S.glass_debug);
+    return api.set_glass(S.glass_on, S.glass_mode, 0.55, S.glass_debug).then(glassStatus).catch(() => {});
   }
   $("#st-glass").addEventListener("change", (e) => {
     S.glass_on = e.target.checked;
     setWindowGlass(document.body.dataset.page);
     saveGlass();
   });
-  $("#st-glass-mode").addEventListener("change", () => saveGlass());
-  $("#st-glass-alpha").addEventListener("input", (e) => {
-    $("#st-glass-val").textContent = e.target.value + "%";
-    clearTimeout(glassSaveTimer);
-    glassSaveTimer = setTimeout(saveGlass, 250);
+  $("#st-glass-debug").addEventListener("change", () => saveGlass());
+  $("#st-adaptive-header").addEventListener("change", () => {
+    if (window.RSHeader) window.RSHeader.setOptions({ enabled: $("#st-adaptive-header").checked });
   });
+  $("#st-hide-600").addEventListener("change", () => {
+    if (window.RSHeader) window.RSHeader.setOptions({ hideAfter600: $("#st-hide-600").checked });
+  });
+  $("#st-quality").addEventListener("change", () => applyQuality($("#st-quality").value));
+  $("#st-glass-mode").addEventListener("change", () => saveGlass());
 
   $("#dim").addEventListener("input", (e) => {
     const v = Number(e.target.value) / 100;
@@ -395,6 +441,7 @@
   }
 
   function renderPm(m) {
+    lastFps = m.fps;
     $("#fps-live").textContent = fmt(m.fps, 0);
     $("#fps-low1").textContent = fmt(m.low1_fps, 0);
     $("#fps-p99").textContent = fmt(m.p99_ms, 1) + " ms";
@@ -407,27 +454,47 @@
     const max = Math.max(1, ...bins);
     $("#hist").innerHTML = bins.map((b, i) => `<div title="${esc(labels[i] || "")}: ${b}" style="height:${Math.round(100 * b / max)}%"></div>`).join("");
     ftHist = m.history_ms || ftHist;
-    drawChart(ftHist);
+    const tail = ftHist.slice(-FT_RING.length);
+    ftRingLen = tail.length;
+    for (let i = 0; i < ftRingLen; i++) FT_RING[i] = tail[i];
+    scheduleChart();
     $("#pm-line").textContent = m.active_target ? `Target: ${m.active_target}${m.active_pid ? " · PID " + m.active_pid : ""} · ${m.elapsed_s || 0}s` : "PresentMon: waiting for presents…";
   }
 
-  function drawChart(vals) {
+  function scheduleChart() {
+    if (document.hidden || document.body.dataset.page !== "fps") return;
+    chartDirty = true;
+    if (!chartRaf) chartRaf = requestAnimationFrame(drawChart);
+  }
+
+  function drawChart() {
+    chartRaf = 0;
+    if (!chartDirty || document.hidden || document.body.dataset.page !== "fps") return;
+    chartDirty = false;
     const c = $("#ft-chart");
+    if (!c) return;
+    const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+    const rect = c.getBoundingClientRect();
+    const tw = Math.max(300, Math.round((rect.width || 640) * dpr));
+    const th = Math.max(120, Math.round((rect.height || 180) * dpr));
+    if (c.width !== tw || c.height !== th) { c.width = tw; c.height = th; }
     const ctx = c.getContext("2d");
     const w = c.width, h = c.height;
     ctx.clearRect(0, 0, w, h);
     ctx.strokeStyle = "rgba(53,41,82,.8)";
     ctx.lineWidth = 1;
     for (let i = 1; i < 4; i++) { ctx.beginPath(); ctx.moveTo(0, h * i / 4); ctx.lineTo(w, h * i / 4); ctx.stroke(); }
-    if (!vals || vals.length < 2) return;
-    const max = Math.max(20, ...vals) * 1.1;
+    if (ftRingLen < 2) return;
+    let max = 20;
+    for (let i = 0; i < ftRingLen; i++) if (FT_RING[i] > max) max = FT_RING[i];
+    max *= 1.1;
     ctx.beginPath();
-    vals.forEach((v, i) => {
-      const x = (i / (vals.length - 1)) * w, y = h - (v / max) * h;
+    for (let i = 0; i < ftRingLen; i++) {
+      const x = (i / (ftRingLen - 1)) * w, y = h - (FT_RING[i] / max) * h;
       i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
-    });
+    }
     ctx.strokeStyle = "#38BDF8";
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 2 * dpr;
     ctx.stroke();
   }
 
@@ -442,6 +509,7 @@
     const line = document.createElement("div");
     line.innerHTML = `<span class="ts">${esc(ts)}</span>${esc(text)}`;
     box.appendChild(line);
+    while (box.childElementCount > MAX_LOG_ROWS) box.removeChild(box.firstElementChild);
     box.scrollTop = box.scrollHeight;
     logCount++;
     renderLogCount();
@@ -483,6 +551,7 @@
   $("#st-save").addEventListener("click", async () => {
     const profs = S.settings.profiles;
     const r = await api.save_settings(profs, $("#st-boost").checked, $("#st-lower").checked, $("#st-auto").checked, $("#st-extra").value);
+    await saveGlass();
     S.settings.profiles = profs; S.settings.boost = $("#st-boost").checked; S.settings.lower = $("#st-lower").checked;
     S.settings.auto_boost = $("#st-auto").checked; S.settings.extra = $("#st-extra").value;
     $("#st-msg").textContent = r && r.ok ? "Saved." : "Could not save.";

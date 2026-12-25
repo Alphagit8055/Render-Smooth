@@ -1,0 +1,157 @@
+/* Dynamic-Island-style Adaptive Header (4 states: EXPANDED, ISLAND, HIDDEN, PINNED) */
+.header-hotzone {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 28px;
+  z-index: 19;
+  pointer-events: none;
+}
+.header-hotzone.active {
+  pointer-events: auto;
+}
+.hotzone-btn {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 240px;
+  height: 24px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+}
+.header-hotzone.active .hotzone-btn {
+  pointer-events: auto;
+}
+.hotzone-btn:focus-visible {
+  opacity: 1;
+  outline: 2px solid var(--primary-glow);
+  background: rgba(23, 16, 40, .85);
+  border-radius: 0 0 12px 12px;
+}
+
+.topbar {
+  contain: layout paint;
+  transition: width 320ms cubic-bezier(.34, 1.56, .64, 1),
+              height 320ms cubic-bezier(.34, 1.56, .64, 1),
+              border-radius 320ms cubic-bezier(.34, 1.56, .64, 1),
+              transform 240ms ease-in,
+              padding 280ms ease;
+  overflow: hidden;
+}
+.topbar.is-transitioning {
+  will-change: width, height, border-radius, transform;
+}
+
+.topbar .expanded-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+.topbar.state-island .expanded-wrap,
+.topbar.state-hidden .expanded-wrap {
+  opacity: 0;
+  transform: translateY(-6px);
+  pointer-events: none;
+  position: absolute;
+  visibility: hidden;
+}
+
+.island-btn {
+  display: none;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--on-surface);
+  padding: 0 14px 0 8px;
+  cursor: pointer;
+  position: relative;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 200ms ease 60ms, transform 200ms ease 60ms;
+}
+.topbar.state-island,
+.topbar.state-hidden {
+  top: 10px;
+  width: 280px;
+  height: 40px;
+  padding: 0;
+  border-radius: 9999px;
+}
+.topbar.state-island .island-btn,
+.topbar.state-hidden .island-btn {
+  display: flex;
+  opacity: 1;
+  transform: none;
+}
+.topbar.state-hidden {
+  transform: translateX(-50%) translateY(-130%);
+}
+.topbar.is-hidden-settled {
+  visibility: hidden;
+}
+
+.island-orb {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  flex: 0 0 26px;
+}
+.island-section {
+  flex: 1;
+  text-align: left;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.island-fps {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--on-surface-variant);
+}
+.island-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--success);
+  box-shadow: 0 0 6px var(--success);
+}
+.island-progress {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 0;
+  height: 2px;
+  background: rgba(255, 255, 255, .08);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.island-progress > i {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: var(--primary-glow);
+  transform-origin: left center;
+  transform: scaleX(var(--scroll-p, 0));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .topbar, .topbar .expanded-wrap, .island-btn {
+    transition-duration: 0ms !important;
+    transition-delay: 0ms !important;
+  }
+}

@@ -71,11 +71,38 @@ class _Handler(SimpleHTTPRequestHandler):
             return str(root_r / "__forbidden__")
         return str(target)
 
+    protocol_version = "HTTP/1.1"
+    _GZIP_EXT = {".html", ".css", ".js"}
+
     def send_head(self):
-        if Path(self.translate_path(self.path)).name == "__forbidden__":
+        import gzip as _gzip
+        import io as _io
+        path_str = self.translate_path(self.path)
+        p = Path(path_str)
+        if p.name == "__forbidden__" or not p.is_file():
             self.send_error(404, "Not found")
             return None
-        return super().send_head()
+        st = p.stat()
+        etag = f'W/"{st.st_mtime_ns}-{st.st_size}"'
+        if self.headers.get("If-None-Match") == etag:
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return None
+        ctype = self.guess_type(path_str)
+        raw = p.read_bytes()
+        use_gzip = p.suffix.lower() in self._GZIP_EXT and "gzip" in (self.headers.get("Accept-Encoding") or "")
+        body = _gzip.compress(raw, compresslevel=5) if use_gzip else raw
+        self.send_response(200)
+        self.send_header("Content-type", ctype)
+        self.send_header("ETag", etag)
+        self.send_header("Cache-Control", "no-cache" if p.name == "index.html" else "public, max-age=31536000, immutable")
+        if use_gzip:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        return _io.BytesIO(body)
 
 
 def start_media_server():
@@ -110,6 +137,7 @@ class Api:
         except (TypeError, ValueError):
             self.theme_dim = core.DEFAULT_THEME_DIM
         self.glass_on = bool(self.cfg.get("glass_on", True))
+        self.glass_debug = bool(self.cfg.get("glass_debug", False))
         self.glass_mode = self.cfg.get("glass_mode", GLASS_DEFAULT_MODE)
         if self.glass_mode not in GLASS_MODES:
             self.glass_mode = GLASS_DEFAULT_MODE
@@ -138,6 +166,7 @@ class Api:
             "theme_id": self.theme_id,
             "theme_dim": round(self.theme_dim, 2),
             "glass_on": bool(self.glass_on),
+            "glass_debug": bool(self.glass_debug),
             "glass_mode": self.glass_mode,
             "glass_alpha": round(self.glass_alpha, 2),
         })
@@ -160,11 +189,14 @@ class Api:
                 "video": ("/assets/" + t["src"]) if t["kind"] == "video" else None,
                 "image": ("/assets/" + t["src"]) if t["kind"] == "png" else None,
             })
+        build = glass_build()
         return {
             "app": core.APP, "version": core.VERSION, "dev": core.DEV, "handle": core.HANDLE_TAG,
             "is_win": core.IS_WIN, "is_admin": core.is_admin() if core.IS_WIN else False,
             "themes": themes, "theme_id": self.theme_id, "theme_dim": self.theme_dim,
-            "glass_on": bool(self.glass_on), "glass_mode": self.glass_mode, "glass_alpha": round(self.glass_alpha, 2),
+            "glass_on": bool(self.glass_on), "glass_debug": bool(self.glass_debug),
+            "glass_mode": self.glass_mode, "glass_alpha": round(self.glass_alpha, 2),
+            "glass_resolved": glass_resolve(self.glass_mode, build) if self.glass_on else "off", "glass_build": build,
             "profiles": list(core.PROFILES),
             "settings": {
                 "profiles": self.cfg.get("profiles", list(core.PROFILES)),
@@ -356,9 +388,11 @@ class Api:
         self._save()
         return {"theme_id": self.theme_id, "theme_dim": self.theme_dim}
 
-    def set_glass(self, on, mode="auto", alpha=0.62):
-        """Settings: glass on/off, mode (auto, mica, acrylic-system, acrylic, blur, off), tint alpha 0..1."""
+    def set_glass(self, on, mode="auto", alpha=0.55, debug=None):
+        """Settings: glass on/off, mode (auto, acrylic-system, acrylic, off), tint alpha 0..1, debug."""
         self.glass_on = bool(on)
+        if debug is not None:
+            self.glass_debug = bool(debug)
         self.glass_mode = mode if mode in GLASS_MODES else GLASS_DEFAULT_MODE
         try:
             self.glass_alpha = max(0.0, min(1.0, float(alpha)))
@@ -495,8 +529,8 @@ def _ask_save_path(suggested):
 # Only these methods may be called from the page.
 RPC_METHODS = {
     "bootstrap", "poll", "run_diagnosis", "sync_fix_status", "apply_fixes", "undo_all_fixes",
-    "confirm_hyperv", "add_exe", "remove_exe", "save_settings", "set_theme", "set_boost",
-    "set_monitor", "scan_procs", "export_text", "open_telegram", "clear_cache_note", "client_log",
+    "confirm_hyperv", "add_exe", "remove_exe", "save_settings", "set_theme", "set_glass", "set_window_glass",
+    "set_boost", "set_monitor", "scan_procs", "export_text", "open_telegram", "clear_cache_note", "client_log",
 }
 
 
@@ -543,7 +577,9 @@ def _make_rpc_handler(api: "Api"):
 
 def _start_server(api: "Api"):
     handler = _make_rpc_handler(api)
+    ThreadingHTTPServer.daemon_threads = True
     srv = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    srv.daemon_threads = True
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, f"http://127.0.0.1:{srv.server_address[1]}"
 
@@ -556,11 +592,16 @@ def _start_server(api: "Api"):
 
 _WV2_WM_DESTROY = 0x0002
 _WV2_WM_SIZE = 0x0005
+_WV2_WM_ACTIVATE = 0x0006
+_WV2_WM_SETFOCUS = 0x0007
 _WV2_WM_CLOSE = 0x0010
+_WV2_WM_SHOWWINDOW = 0x0018
 _WV2_WM_SETICON = 0x0080
+_WV2_WM_DPICHANGED = 0x02E0
 _WV2_WS_OVERLAPPEDWINDOW = 0x00CF0000
 _WV2_WINDOW_SIZE = (1280, 860)
 _WM_APP_GLASS = 0x8000 + 7
+_WM_APP_RESIZE = 0x8000 + 8
 _GLASS_POST = None  # set by _host_webview2: post on/off to the UI thread (off = opaque Home)
 _GLASS_REQ = {}     # mode and tint for the UI thread, written by Api before posting
 
@@ -570,11 +611,18 @@ def _ftype(ctypes_mod):
     return getattr(ctypes_mod, "WINFUNCTYPE", ctypes_mod.CFUNCTYPE)
 
 
+_COM_PROTO_CACHE = {}
+
+
 def _com_call(ptr, index, restype, argtypes, *args):
-    """Call COM method `index` of the object at `ptr` (vtable slot index, IUnknown = 0..2)."""
+    """Call COM method `index` of the object at `ptr` (vtable slot index, IUnknown = 0..2), caching prototypes."""
     import ctypes
+    key = (restype, tuple(argtypes))
+    proto = _COM_PROTO_CACHE.get(key)
+    if proto is None:
+        proto = _ftype(ctypes)(restype, ctypes.c_void_p, *argtypes)
+        _COM_PROTO_CACHE[key] = proto
     vtbl = ctypes.cast(ptr, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p)))[0]
-    proto = _ftype(ctypes)(restype, ctypes.c_void_p, *argtypes)
     fn = proto(vtbl[index])
     return fn(ptr, *args)
 
@@ -644,7 +692,7 @@ def _dark_title_bar(hwnd):
     _wv2_log("title bar: dark mode and caption colour requested")
 
 
-def _host_webview2(url, user_data_dir, title, icon_path):
+def _host_webview2(url, user_data_dir, title, icon_path, on_glass_log=None):
     """Open a native window that shows `url` in WebView2. Returns when the window is closed."""
     import ctypes
     import traceback
@@ -735,18 +783,27 @@ def _host_webview2(url, user_data_dir, title, icon_path):
     def hr_text(hr):
         return f"0x{hr & 0xFFFFFFFF:08X}"
 
+    rc_client = RECT()
+    state["size_pending"] = False
+    state["minimized"] = False
+    _t0 = time.perf_counter()
+
+    def _phase(name):
+        _wv2_log(f"phase {name}: {(time.perf_counter() - _t0) * 1000:.1f}ms")
+
     def resize():
+        state["size_pending"] = False
         if not state["ctrl"]:
             return
-        rc = RECT()
-        user32.GetClientRect(state["hwnd"], ctypes.byref(rc))
-        _wv2_log(f"resize: {rc.right - rc.left}x{rc.bottom - rc.top}")
-        _com_call(state["ctrl"], 6, HRESULT, [RECT], rc)  # ICoreWebView2Controller::put_Bounds
+        user32.GetClientRect(state["hwnd"], ctypes.byref(rc_client))
+        _com_call(state["ctrl"], 6, HRESULT, [RECT], rc_client)  # ICoreWebView2Controller::put_Bounds
 
     def on_navigation_completed(sender, args):
         ok, status = ctypes.c_int(0), ctypes.c_int(0)
         _com_call(args, 3, HRESULT, [ctypes.POINTER(ctypes.c_int)], ctypes.byref(ok))
         _com_call(args, 4, HRESULT, [ctypes.POINTER(ctypes.c_int)], ctypes.byref(status))
+        _phase("first_paint" if not state.get("painted") else "nav_done")
+        state["painted"] = True
         _wv2_log(f"navigation completed: success={ok.value} web_error_status={status.value}")
 
     nav_handler, nav_keep = _com_object(on_navigation_completed, [ctypes.c_void_p, ctypes.c_void_p],
@@ -781,8 +838,11 @@ def _host_webview2(url, user_data_dir, title, icon_path):
                 resolved = g.disable()
                 hr_web = g.set_web_transparent(False)
             state["glass_resolved"] = resolved
-            _wv2_log(f"window glass: on={on} resolved={resolved} build={g.build} web_bg={hr_text(hr_web)} "
-                     f"calls={g.last}")
+            hrs = ", ".join(f"{k}={hr_text(v)}" for k, v in g.last.items())
+            msg = f"window glass: on={on} mode={req.get('mode', GLASS_DEFAULT_MODE)} resolved={resolved} build={g.build} web_bg={hr_text(hr_web)} ({hrs})"
+            _wv2_log(msg)
+            if on_glass_log is not None:
+                on_glass_log(msg)
         except Exception:
             _wv2_log("window glass failed; page stays opaque:\n" + traceback.format_exc())
             try:
@@ -797,12 +857,38 @@ def _host_webview2(url, user_data_dir, title, icon_path):
         # The pointer is only valid during this call; keep our own reference (IUnknown::AddRef).
         _com_call(ctrl, 1, ctypes.c_ulong, [])
         state["ctrl"] = ctrl
-        apply_glass(False)
         out = ctypes.c_void_p()
         _com_call(ctrl, 25, HRESULT, [ctypes.POINTER(ctypes.c_void_p)], ctypes.byref(out))
         state["webview"] = out.value
         _wv2_log(f"webview: {out.value}")
+        _phase("webview2_ctrl")
+        # Release WebView2 settings: DevTools/context-menu/status/zoom off, built-in error page on.
+        try:
+            settings_ptr = ctypes.c_void_p()
+            if _com_call(out.value, 3, HRESULT, [ctypes.POINTER(ctypes.c_void_p)], ctypes.byref(settings_ptr)) >= 0 and settings_ptr.value:
+                _com_call(settings_ptr.value, 10, HRESULT, [ctypes.c_int], 0)  # put_AreDevToolsEnabled
+                _com_call(settings_ptr.value, 12, HRESULT, [ctypes.c_int], 1)  # put_IsBuiltInErrorPageEnabled
+                _com_call(settings_ptr.value, 14, HRESULT, [ctypes.c_int], 0)  # put_AreDefaultContextMenusEnabled
+                _com_call(settings_ptr.value, 18, HRESULT, [ctypes.c_int], 0)  # put_IsStatusBarEnabled
+                _com_call(settings_ptr.value, 20, HRESULT, [ctypes.c_int], 0)  # put_IsZoomControlEnabled
+                _com_call(settings_ptr.value, 2, ctypes.c_ulong, [])
+        except Exception:
+            pass
+        # ICoreWebView2Controller3::put_ShouldDetectMonitorScaleChanges(TRUE)
+        try:
+            ctrl3_iid = (ctypes.c_ubyte * 16)(0x24, 0x47, 0x61, 0xf9, 0x2b, 0x5d, 0x1c, 0x4d,
+                                              0xae, 0xf7, 0x73, 0xd6, 0x2b, 0x51, 0x54, 0x3b)
+            ctrl3_ptr = ctypes.c_void_p()
+            if _com_call(ctrl, 0, HRESULT, [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)],
+                         ctypes.addressof(ctrl3_iid), ctypes.byref(ctrl3_ptr)) >= 0 and ctrl3_ptr.value:
+                _com_call(ctrl3_ptr.value, 31, HRESULT, [ctypes.c_int], 1)
+                state["ctrl3"] = ctrl3_ptr.value
+        except Exception:
+            pass
+        apply_glass(False)  # after get_CoreWebView2, before Navigate
         _com_call(ctrl, 4, HRESULT, [ctypes.c_int], 1)  # put_IsVisible
+        hr_mf = _com_call(ctrl, 12, HRESULT, [ctypes.c_int], 0)  # MoveFocus(PROGRAMMATIC)
+        _wv2_log(f"initial MoveFocus(0): hr={hr_text(hr_mf)}")
         resize()
         token = ctypes.c_longlong(0)
         hr_nav = _com_call(out.value, 15, HRESULT, [ctypes.c_void_p, ctypes.POINTER(ctypes.c_longlong)],
@@ -878,9 +964,82 @@ def _host_webview2(url, user_data_dir, title, icon_path):
     env_handler, env_keep = _com_object(on_environment, [HRESULT, ctypes.c_void_p], on_callback_error)
     keep.append(env_keep)
 
+    _wv3_iid = (ctypes.c_ubyte * 16)(0x20, 0xdf, 0xd6, 0xa0, 0x92, 0x3b, 0x6d, 0x41,
+                                     0xaa, 0x0c, 0x43, 0x7a, 0x9c, 0x72, 0x79, 0x57)
+
+    def _lifecycle_log(event, detail=""):
+        msg = f"lifecycle {event}" + (f": {detail}" if detail else "")
+        _wv2_log(msg)
+        if on_glass_log is not None:
+            on_glass_log(msg)
+
+    def _set_suspended(suspend):
+        wv = state.get("webview")
+        if not wv:
+            return
+        wv3 = state.get("wv3")
+        if not wv3:
+            p = ctypes.c_void_p()
+            if _com_call(wv, 0, HRESULT, [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)],
+                         ctypes.addressof(_wv3_iid), ctypes.byref(p)) >= 0 and p.value:
+                wv3 = p.value
+                state["wv3"] = wv3
+        if not wv3:
+            return
+        if suspend:
+            hr_s = _com_call(wv3, 67, HRESULT, [ctypes.c_void_p], None)  # TrySuspend
+            _lifecycle_log("suspend", f"hr={hr_text(hr_s)}")
+        else:
+            hr_r = _com_call(wv3, 68, HRESULT, [])  # Resume
+            _lifecycle_log("resume", f"hr={hr_text(hr_r)}")
+
     @WNDPROC
     def wndproc(hwnd, msg, wp, lp):
         if msg == _WV2_WM_SIZE:
+            if wp == 1:  # SIZE_MINIMIZED
+                if not state["minimized"]:
+                    state["minimized"] = True
+                    if state["ctrl"]:
+                        _com_call(state["ctrl"], 4, HRESULT, [ctypes.c_int], 0)  # put_IsVisible(false)
+                    _set_suspended(True)
+            else:
+                if state["minimized"]:
+                    state["minimized"] = False
+                    _set_suspended(False)
+                    if state["ctrl"]:
+                        _com_call(state["ctrl"], 4, HRESULT, [ctypes.c_int], 1)  # put_IsVisible(true)
+                if not state["size_pending"]:
+                    state["size_pending"] = True
+                    user32.PostMessageW(hwnd, _WM_APP_RESIZE, 0, 0)
+            return 0
+        if msg == _WV2_WM_SETFOCUS:
+            if state["ctrl"]:
+                hr_mf = _com_call(state["ctrl"], 12, HRESULT, [ctypes.c_int], 0)  # MoveFocus(PROGRAMMATIC=0)
+                _lifecycle_log("focus", f"MoveFocus(0) hr={hr_text(hr_mf)}")
+            return 0
+        if msg == _WV2_WM_ACTIVATE:
+            active = (wp & 0xFFFF) != 0
+            if active:
+                if state["ctrl"]:
+                    _com_call(state["ctrl"], 4, HRESULT, [ctypes.c_int], 1)  # put_IsVisible(true)
+                _set_suspended(False)
+                _lifecycle_log("activate", f"wp={wp & 0xFFFF}")
+            else:
+                _lifecycle_log("deactivate", "WA_INACTIVE")
+            return 0
+        if msg == _WV2_WM_SHOWWINDOW:
+            if wp and state["ctrl"]:
+                _com_call(state["ctrl"], 4, HRESULT, [ctypes.c_int], 1)  # put_IsVisible(true)
+                _set_suspended(False)
+                _lifecycle_log("show", "visible+resume")
+            return 0
+        if msg == _WM_APP_RESIZE:
+            resize()
+            return 0
+        if msg == _WV2_WM_DPICHANGED:
+            suggested = RECT.from_address(lp)
+            user32.SetWindowPos(hwnd, None, suggested.left, suggested.top,
+                                suggested.right - suggested.left, suggested.bottom - suggested.top, 0x0014)
             resize()
             return 0
         if msg == _WM_APP_GLASS:
@@ -951,18 +1110,24 @@ def _host_webview2(url, user_data_dir, title, icon_path):
         if busy > 0.3:
             _wv2_log(f"window message {msg.message:#06x} took {busy:.2f}s on the UI thread")
 
-    # Teardown: close the controller, then release COM references.
+    # Teardown: close the controller, then release COM references in order.
     _wv2_log("window closed; tearing down")
     if state["ctrl"]:
         try:
             _com_call(state["ctrl"], 24, HRESULT, [])  # Close
         except OSError:
             pass
-        _com_call(state["ctrl"], 2, ctypes.c_ulong, [])  # Release
-    if state["webview"]:
-        _com_call(state["webview"], 2, ctypes.c_ulong, [])
-    if state["env"]:
-        _com_call(state["env"], 2, ctypes.c_ulong, [])
+    for key_rel in ("wv3", "webview", "ctrl3", "ctrl", "env"):
+        ptr_rel = state.get(key_rel)
+        if ptr_rel:
+            try:
+                _com_call(ptr_rel, 2, ctypes.c_ulong, [])
+            except Exception:
+                pass
+    try:
+        ctypes.windll.ole32.CoUninitialize()
+    except Exception:
+        pass
     if state["error"]:
         raise RuntimeError(state["error"])
 
@@ -979,7 +1144,7 @@ def _run_app(api: "Api"):
             _wv2_log(f"server check: HTTP {resp.status}, {len(body)} bytes, web_dir={WEB_DIR} exists={WEB_DIR.is_dir()}")
         except Exception as exc:
             _wv2_log(f"server check failed: {exc!r} web_dir={WEB_DIR} exists={WEB_DIR.is_dir()}")
-        _host_webview2(f"{base}/index.html", profile, core.APP, core.asset("logo.ico"))
+        _host_webview2(f"{base}/index.html", profile, core.APP, core.asset("logo.ico"), on_glass_log=api._log)
     finally:
         # Closing the window stops every background job cleanly.
         if api.booster:

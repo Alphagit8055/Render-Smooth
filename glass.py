@@ -18,7 +18,7 @@ from ctypes import wintypes as _wt
 GLASS_MODES = ("auto", "mica", "acrylic-system", "acrylic", "blur", "off")
 GLASS_DEFAULT_MODE = "auto"
 GLASS_DEFAULT_TINT = (8, 5, 12)   # RGB of the tint over the glass (near-black)
-GLASS_DEFAULT_ALPHA = 0.62        # tint strength, 0..1
+GLASS_DEFAULT_ALPHA = 0.55        # tint strength, 0..1
 
 _DWMWA_USE_IMMERSIVE_DARK_MODE = 20
 _DWMWA_WINDOW_CORNER_PREFERENCE = 33
@@ -198,6 +198,7 @@ class WindowGlass:
         if resolved == "off":
             return self.disable()
         self._subclass()
+        self.last = {}
         self.last["extend"] = self._extend(True)
         self.last["dark"] = self._dwm_set(_DWMWA_USE_IMMERSIVE_DARK_MODE, 1)
         self.last["corner"] = self._dwm_set(_DWMWA_WINDOW_CORNER_PREFERENCE, _DWMWCP_ROUND)
@@ -206,6 +207,11 @@ class WindowGlass:
             self.last["backdrop"] = self._dwm_set(_DWMWA_SYSTEMBACKDROP_TYPE,
                                                   _DWMSBT_TRANSIENTWINDOW if resolved == "acrylic-system"
                                                   else _DWMSBT_MAINWINDOW)
+            if any(hr < 0 for hr in (self.last["extend"], self.last["dark"],
+                                     self.last["corner"], self.last["backdrop"])):
+                self._dwm_set(_DWMWA_SYSTEMBACKDROP_TYPE, _DWMSBT_NONE)
+                resolved = "acrylic"
+                self.last["accent_fallback"] = self._accent(_ACCENT_ACRYLIC)
         else:
             self._dwm_set(_DWMWA_SYSTEMBACKDROP_TYPE, _DWMSBT_NONE)
             self.last["accent"] = self._accent(_ACCENT_ACRYLIC if resolved == "acrylic" else _ACCENT_BLUR)
