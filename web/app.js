@@ -79,6 +79,11 @@
   async function boot() {
     api = await ready();
     S = await api.bootstrap();
+    try {
+      new PerformanceObserver((list) => list.getEntries().forEach((e) => {
+        if (e.duration > 150) api.client_log("long task " + Math.round(e.duration) + " ms").catch(() => {});
+      })).observe({ entryTypes: ["longtask"] });
+    } catch (e) { /* longtask timing not available in this runtime */ }
     $("#ver").textContent = "v" + S.version;
     $("#st-ver").textContent = S.version + " · " + S.dev;
     $("#admin").textContent = S.is_admin ? "ADMINISTRATOR" : "STANDARD USER";

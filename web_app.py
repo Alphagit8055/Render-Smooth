@@ -18,6 +18,7 @@ import queue
 import re
 import sys
 import threading
+import time
 import traceback
 from functools import partial
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
@@ -165,6 +166,11 @@ class Api:
                       for k, v in core.FIXES.items()],
             "safety": "SAFE BY DESIGN · No DLL injection · No render hooks · No emulator memory/file edits · Anti-cheat protected · All fixes reversible",
         }
+
+    def client_log(self, text):
+        """The page reports long tasks here so stalls can be seen in webview2.log."""
+        _wv2_log("page: " + str(text)[:300])
+        return True
 
     def poll(self):
         """Drain backend events for the UI (called ~3x/second)."""
@@ -447,7 +453,7 @@ def _ask_save_path(suggested):
 RPC_METHODS = {
     "bootstrap", "poll", "run_diagnosis", "sync_fix_status", "apply_fixes", "undo_all_fixes",
     "confirm_hyperv", "add_exe", "remove_exe", "save_settings", "set_theme", "set_boost",
-    "set_monitor", "scan_procs", "export_text", "open_telegram", "clear_cache_note",
+    "set_monitor", "scan_procs", "export_text", "open_telegram", "clear_cache_note", "client_log",
 }
 
 
@@ -457,6 +463,16 @@ def _make_rpc_handler(api: "Api"):
 
     class RpcHandler(_Handler):
         def do_POST(self):
+            import time as _time
+            t0 = _time.perf_counter()
+            try:
+                self._handle_post()
+            finally:
+                elapsed = _time.perf_counter() - t0
+                if elapsed > 0.2 and self.path.startswith("/rpc/") and self.path[5:] != "client_log":
+                    _wv2_log(f"slow rpc {self.path[5:]}: {elapsed:.2f}s")
+
+        def _handle_post(self):
             # Always read the body first so keep-alive connections stay in sync.
             length = int(self.headers.get("Content-Length", "0") or 0)
             raw = self.rfile.read(min(length, 1_000_000)) if length > 0 else b""
@@ -816,7 +832,11 @@ def _host_webview2(url, user_data_dir, title, icon_path):
         if got == -1:
             raise ctypes.WinError(ctypes.get_last_error())
         user32.TranslateMessage(ctypes.byref(msg))
+        t_disp = time.perf_counter()
         user32.DispatchMessageW(ctypes.byref(msg))
+        busy = time.perf_counter() - t_disp
+        if busy > 0.3:
+            _wv2_log(f"window message {msg.message:#06x} took {busy:.2f}s on the UI thread")
 
     # Teardown: close the controller, then release COM references.
     _wv2_log("window closed; tearing down")
