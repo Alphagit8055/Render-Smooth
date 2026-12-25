@@ -7,7 +7,13 @@
   <link rel="icon" href="/assets/logo.ico">
   <link rel="stylesheet" href="app.css">
 </head>
-<body>
+<body data-page="home">
+  <div class="hero-bg" id="hero-bg" aria-hidden="true">
+    <img class="hero-media" id="hero-poster" alt="" src="">
+    <video class="hero-media" id="hero-video" muted loop playsinline autoplay preload="auto"></video>
+    <div class="hero-dim" id="hero-dim"></div>
+    <div class="hero-fade"></div>
+  </div>
   <header class="topbar" id="topbar">
     <div class="brand">
       <img src="/assets/logo_64.png" alt="">
@@ -30,24 +36,24 @@
     <!-- ============================================================ HOME -->
     <section class="page active" id="page-home">
       <div class="hero" id="hero">
-        <img class="poster" id="hero-poster" alt="" src="">
-        <video id="hero-video" muted loop playsinline autoplay preload="auto" class="hidden"></video>
-        <div class="shade"></div>
         <div class="content">
-          <div class="eyebrow">GAMELOOP &amp; MUMU OPTIMIZER</div>
-          <h2>RENDER <span>SMOOTH</span></h2>
-          <p>Eliminate emulator micro-stutters, lock silky frame pacing, and monitor real-time PresentMon telemetry, with zero DLL injection and no anti-cheat risk.</p>
-          <div class="pills">
-            <span>0 DLL Injections</span><span>1-Click Reversible</span><span>Read-Only ETW</span><span>24+ Engine Exes</span>
-          </div>
-          <div class="hero-actions">
-            <button class="btn primary" data-go="diagnose" data-run="1">RUN DIAGNOSIS</button>
-            <button class="btn" data-go="fps">View FPS Panel</button>
+          <div class="copy">
+            <div class="eyebrow">GAMELOOP &amp; MUMU OPTIMIZER</div>
+            <h2>RENDER <span>SMOOTH</span></h2>
+            <p>Eliminate emulator micro-stutters, lock silky frame pacing, and monitor real-time PresentMon telemetry, with zero DLL injection and no anti-cheat risk.</p>
+            <div class="pills">
+              <span>0 DLL Injections</span><span>1-Click Reversible</span><span>Read-Only ETW</span><span>24+ Engine Exes</span>
+            </div>
+            <div class="hero-actions">
+              <button class="btn primary" data-go="diagnose" data-run="1">RUN DIAGNOSIS</button>
+              <button class="btn" data-go="fps">View FPS Panel</button>
+            </div>
           </div>
         </div>
         <div class="theme-chip" id="theme-chip">Theme: —</div>
       </div>
 
+      <div class="home-rest"><div class="home-inner">
       <div class="theme-cta"><button class="btn teal" data-go="themes">Theme Selection</button></div>
 
       <h2 class="section-title">Everything You Need for Silky Frame Pacing</h2>
@@ -62,6 +68,7 @@
         <div class="card link feature" data-go="live"><div class="icon">⚡</div><h3>Live Boost</h3>
           <p>Auto-elevate emulator engines, opt out of EcoQoS throttling, and tame noisy background apps on launch.</p><div class="go">Open Live Boost →</div></div>
       </div>
+    </div></div>
     </section>
 
     <!-- ============================================================ DIAGNOSE -->

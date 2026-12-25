@@ -142,7 +142,7 @@ class Api:
         themes = []
         for t in core.THEMES:
             themes.append({
-                "id": t["id"], "name": t["name"], "kind": t["kind"],
+                "id": t["id"], "name": t["name"], "kind": t["kind"], "bg": t["bg"],
                 "preview": "/assets/" + t["preview"],
                 "video": ("/assets/" + t["src"]) if t["kind"] == "video" else None,
                 "image": ("/assets/" + t["src"]) if t["kind"] == "png" else None,

@@ -60,6 +60,7 @@
 
   /* ------------------------------------------------------------ navigation */
   function go(page) {
+    document.body.dataset.page = page; // the root-level media layer shows only on Home
     $$(".page").forEach((p) => p.classList.toggle("active", p.id === "page-" + page));
     $$(".tab").forEach((t) => t.classList.toggle("active", t.dataset.go === page));
     $("#main").scrollTop = 0;
@@ -108,11 +109,14 @@
     const t = themeById(id);
     const v = $("#hero-video");
     const poster = $("#hero-poster");
-    poster.src = assetUrl(t.image || t.preview);
-    $("#hero").style.backgroundImage = `url("${assetUrl(t.image || t.preview)}")`;
+    const still = assetUrl(t.image || t.preview);
+    poster.src = still;
+    v.poster = still;
+    // Theme colour drives the fade, the solid area below the hero, and the text scrim together.
+    document.documentElement.style.setProperty("--bg", t.bg || "#0B0714");
+    $("#hero-dim").style.setProperty("--dim-pct", Math.round(Math.min(0.85, 0.3 + dim) * 100) + "%");
     $("#theme-chip").textContent = "Theme: " + t.name;
-    $("#hero .shade").style.background =
-      `linear-gradient(90deg, rgba(11,7,20,${Math.min(0.97, 0.45 + dim)}) 0%, rgba(11,7,20,${Math.max(0.2, dim - 0.1)}) 55%, rgba(11,7,20,${Math.max(0.15, dim - 0.25)}) 100%)`;
+    const reduceMotion = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
     if (t.video) {
       const src = assetUrl(t.video);
       if (v.getAttribute("data-src") !== src) {
@@ -120,9 +124,10 @@
         v.src = src;
         v.classList.remove("hidden");
         v.onerror = () => { v.classList.add("hidden"); v.removeAttribute("src"); };
-        v.play().catch(() => {});
       }
       v.classList.remove("hidden");
+      // Reduced motion: keep the poster still (CSS also hides the video).
+      if (reduceMotion) v.pause(); else v.play().catch(() => {});
     } else {
       v.pause();
       v.removeAttribute("src");
