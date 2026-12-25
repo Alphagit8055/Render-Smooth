@@ -302,23 +302,23 @@ def asset(name):
 # build step into assets' themes.pak (JPEG frames, 20 fps) and decoded in-process with
 # Pillow -- no native video DLL, no external player window, no injection.
 THEMES = [
-    {"id": "neon", "name": "Render Smooth Neon", "kind": "png", "src": "header banner.png",
+    {"id": "neon", "bg": "#1D0C37", "name": "Render Smooth Neon", "kind": "png", "src": "header banner.png",
      "preview": "theme_previews/theme_1_neon_banner.png", "pak": None},
-    {"id": "shadow", "name": "Shadow Protocol", "kind": "video", "src": "video.mp4",
+    {"id": "shadow", "bg": "#151624", "name": "Shadow Protocol", "kind": "video", "src": "video.mp4",
      "preview": "theme_previews/theme_2_shadow_protocol.png", "pak": "shadow"},
-    {"id": "six_eyes", "name": "Six Eyes Limitless", "kind": "video", "src": "video 2.mp4",
+    {"id": "six_eyes", "bg": "#3A3231", "name": "Six Eyes Limitless", "kind": "video", "src": "video 2.mp4",
      "preview": "theme_previews/theme_3_six_eyes.png", "pak": "six_eyes"},
-    {"id": "venom", "name": "Venom Eclipse", "kind": "video", "src": "video 3.mp4",
+    {"id": "venom", "bg": "#17161D", "name": "Venom Eclipse", "kind": "video", "src": "video 3.mp4",
      "preview": "theme_previews/theme_4_venom_eclipse.png", "pak": "venom"},
-    {"id": "crimson", "name": "Crimson Ronin", "kind": "video", "src": "video 4.mp4",
+    {"id": "crimson", "bg": "#2D1D1F", "name": "Crimson Ronin", "kind": "video", "src": "video 4.mp4",
      "preview": "theme_previews/theme_5_crimson_ronin.png", "pak": "crimson"},
-    {"id": "violet", "name": "Violet Eclipse Blade", "kind": "video", "src": "video 5.mp4",
+    {"id": "violet", "bg": "#261F30", "name": "Violet Eclipse Blade", "kind": "video", "src": "video 5.mp4",
      "preview": "theme_previews/theme_6_violet_blade.png", "pak": "violet"},
-    {"id": "golden", "name": "Golden Dragon Archer", "kind": "video", "src": "video 6.mp4",
+    {"id": "golden", "bg": "#282521", "name": "Golden Dragon Archer", "kind": "video", "src": "video 6.mp4",
      "preview": "theme_previews/theme_7_golden_archer.png", "pak": "golden"},
-    {"id": "void", "name": "Void Sovereign", "kind": "video", "src": "video 7.mp4",
+    {"id": "void", "bg": "#3B3840", "name": "Void Sovereign", "kind": "video", "src": "video 7.mp4",
      "preview": "theme_previews/theme_8_void_sovereign.png", "pak": "void"},
-    {"id": "ember", "name": "Ember Crown", "kind": "video", "src": "video 8.mp4",
+    {"id": "ember", "bg": "#2D0D14", "name": "Ember Crown", "kind": "video", "src": "video 8.mp4",
      "preview": "theme_previews/theme_9_ember_crown.png", "pak": "ember"},
 ]
 THEME_BY_ID = {t["id"]: t for t in THEMES}

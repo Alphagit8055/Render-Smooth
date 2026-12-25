@@ -18,6 +18,7 @@ import queue
 import re
 import sys
 import threading
+import time
 import traceback
 from functools import partial
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
@@ -141,7 +142,7 @@ class Api:
         themes = []
         for t in core.THEMES:
             themes.append({
-                "id": t["id"], "name": t["name"], "kind": t["kind"],
+                "id": t["id"], "name": t["name"], "kind": t["kind"], "bg": t["bg"],
                 "preview": "/assets/" + t["preview"],
                 "video": ("/assets/" + t["src"]) if t["kind"] == "video" else None,
                 "image": ("/assets/" + t["src"]) if t["kind"] == "png" else None,
@@ -165,6 +166,11 @@ class Api:
                       for k, v in core.FIXES.items()],
             "safety": "SAFE BY DESIGN · No DLL injection · No render hooks · No emulator memory/file edits · Anti-cheat protected · All fixes reversible",
         }
+
+    def client_log(self, text):
+        """The page reports long tasks here so stalls can be seen in webview2.log."""
+        _wv2_log("page: " + str(text)[:300])
+        return True
 
     def poll(self):
         """Drain backend events for the UI (called ~3x/second)."""
@@ -447,7 +453,7 @@ def _ask_save_path(suggested):
 RPC_METHODS = {
     "bootstrap", "poll", "run_diagnosis", "sync_fix_status", "apply_fixes", "undo_all_fixes",
     "confirm_hyperv", "add_exe", "remove_exe", "save_settings", "set_theme", "set_boost",
-    "set_monitor", "scan_procs", "export_text", "open_telegram", "clear_cache_note",
+    "set_monitor", "scan_procs", "export_text", "open_telegram", "clear_cache_note", "client_log",
 }
 
 
@@ -457,6 +463,16 @@ def _make_rpc_handler(api: "Api"):
 
     class RpcHandler(_Handler):
         def do_POST(self):
+            import time as _time
+            t0 = _time.perf_counter()
+            try:
+                self._handle_post()
+            finally:
+                elapsed = _time.perf_counter() - t0
+                if elapsed > 0.2 and self.path.startswith("/rpc/") and self.path[5:] != "client_log":
+                    _wv2_log(f"slow rpc {self.path[5:]}: {elapsed:.2f}s")
+
+        def _handle_post(self):
             # Always read the body first so keep-alive connections stay in sync.
             length = int(self.headers.get("Content-Length", "0") or 0)
             raw = self.rfile.read(min(length, 1_000_000)) if length > 0 else b""
@@ -559,6 +575,27 @@ def _com_object(invoke, argtypes, on_error):
     vtbl = (ctypes.c_void_p * 4)(*[ctypes.cast(p, ctypes.c_void_p).value for p in protos])
     obj = (ctypes.c_void_p * 1)(ctypes.addressof(vtbl))
     return ctypes.addressof(obj), (protos, vtbl, obj)
+
+
+def _dark_title_bar(hwnd):
+    """Dark title bar via the Desktop Window Manager. Older Windows ignores unknown attributes."""
+    import ctypes
+    from ctypes import wintypes as wt
+    try:
+        dwm = ctypes.WinDLL("dwmapi")
+    except OSError:
+        return
+    dwm.DwmSetWindowAttribute.argtypes = [wt.HWND, wt.DWORD, ctypes.c_void_p, wt.DWORD]
+    dwm.DwmSetWindowAttribute.restype = ctypes.c_long
+
+    def set_attr(attr, value):
+        v = ctypes.c_int(value)
+        return dwm.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(v), ctypes.sizeof(v))
+
+    set_attr(20, 1)           # DWMWA_USE_IMMERSIVE_DARK_MODE
+    set_attr(35, 0x0D0B12)    # DWMWA_CAPTION_COLOR (Windows 11), COLORREF 0x00BBGGRR: same as the page background
+    set_attr(36, 0xFFFFFF)    # DWMWA_TEXT_COLOR (Windows 11): white title text
+    _wv2_log("title bar: dark mode and caption colour requested")
 
 
 def _host_webview2(url, user_data_dir, title, icon_path):
@@ -800,6 +837,7 @@ def _host_webview2(url, user_data_dir, title, icon_path):
         if small:
             user32.SendMessageW(hwnd, _WV2_WM_SETICON, 0, small)
     user32.ShowWindow(hwnd, 5)  # SW_SHOW
+    _dark_title_bar(hwnd)
 
     Path(user_data_dir).mkdir(parents=True, exist_ok=True)
     hr = loader.CreateCoreWebView2EnvironmentWithOptions(None, str(user_data_dir), None, env_handler)
@@ -816,7 +854,11 @@ def _host_webview2(url, user_data_dir, title, icon_path):
         if got == -1:
             raise ctypes.WinError(ctypes.get_last_error())
         user32.TranslateMessage(ctypes.byref(msg))
+        t_disp = time.perf_counter()
         user32.DispatchMessageW(ctypes.byref(msg))
+        busy = time.perf_counter() - t_disp
+        if busy > 0.3:
+            _wv2_log(f"window message {msg.message:#06x} took {busy:.2f}s on the UI thread")
 
     # Teardown: close the controller, then release COM references.
     _wv2_log("window closed; tearing down")

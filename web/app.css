@@ -36,6 +36,7 @@
   --error-container: #4C0519;
   --on-error-container: #FDA4AF;
   --magenta: #E879F9;
+  --bg: #0B0714;            /* theme background: set per theme by applyTheme() */
   --radius-pill: 9999px;
   --radius-card: 16px;
   --radius-card-lg: 20px;
@@ -77,7 +78,8 @@ button, input, select { font: inherit; color: inherit; }
 .admin-pill.off { background: var(--warning-container); color: var(--on-warning-container); border-color: rgba(251,191,36,.35); }
 
 /* ------------------------------------------------ layout */
-main { position: fixed; inset: 0; overflow-y: auto; padding: 84px 32px 96px; }
+main { position: fixed; inset: 0; z-index: 1; overflow-y: auto; padding: 84px 32px 96px; }
+#page-home { max-width: none; }
 .page { display: none; max-width: 1240px; margin: 0 auto; animation: fade 220ms ease; }
 .page.active { display: block; }
 @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
@@ -136,13 +138,25 @@ main { position: fixed; inset: 0; overflow-y: auto; padding: 84px 32px 96px; }
 .check .txt span { color: var(--on-surface-variant); font-size: 12.5px; }
 .check .status { margin-top: 6px; }
 
-/* ------------------------------------------------ home hero (video) */
-.hero { position: relative; height: 470px; border-radius: 24px; overflow: hidden; border: 1px solid var(--outline-variant);
-  background: #000 center/cover no-repeat; }
-.hero video, .hero img.poster { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.hero .shade { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(11,7,20,.92) 0%, rgba(11,7,20,.55) 55%, rgba(11,7,20,.35) 100%); }
-.hero .content { position: relative; height: 100%; display: flex; flex-direction: column; justify-content: center;
-  padding: 0 52px; max-width: 720px; }
+/* ------------------------------------------------ home hero: full-window media layer */
+/* One media element (video + poster image) in a root-level layer behind all content.
+   Only shown on the Home page (body[data-page="home"]). */
+.hero-bg { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; background: var(--bg); }
+.hero-media { position: absolute; inset: 0; width: 100%; height: 100%; display: block;
+  object-fit: cover; object-position: center top; }
+.hero-dim { position: absolute; inset: 0; background: color-mix(in srgb, var(--bg) var(--dim-pct, 40%), transparent); }
+.hero-fade { position: absolute; inset: 0;
+  background: linear-gradient(to bottom, transparent 0%, transparent 55%, var(--bg) 100%); }
+body:not([data-page="home"]) .hero-bg { display: none; }
+@media (prefers-reduced-motion: reduce) { #hero-video { display: none; } }
+
+/* Home content sits above the layer; the first viewport is transparent so the media shows. */
+.hero { position: relative; z-index: 1; height: 100vh; margin: -84px -32px 0; padding: 84px 0 0;
+  display: flex; flex-direction: column; }
+.hero .content { position: relative; width: 100%; max-width: 1240px; margin: auto; padding: 0 52px; }
+/* Subtle scrim behind the hero text only. */
+.hero .copy { position: relative; max-width: 720px; padding: 28px 36px; margin-left: -36px;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--bg) 62%, transparent), transparent); }
 .eyebrow { font-size: 11px; letter-spacing: .14em; color: var(--accent-lavender); font-weight: 600; margin-bottom: 8px; }
 .hero h2 { margin: 0; font-size: 56px; line-height: 1; font-weight: 700; letter-spacing: -1.5px; }
 .hero h2 span { color: var(--primary-glow); }
@@ -150,9 +164,11 @@ main { position: fixed; inset: 0; overflow-y: auto; padding: 84px 32px 96px; }
 .pills { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 22px; }
 .pills span { padding: 5px 12px; border-radius: var(--radius-pill); background: rgba(17,11,30,.7);
   border: 1px solid var(--outline); font-size: 12px; }
-.theme-chip { position: absolute; right: 18px; bottom: 16px; padding: 6px 12px; border-radius: var(--radius-pill);
-  background: rgba(11,7,20,.7); border: 1px solid var(--outline); font-size: 12px; color: var(--on-surface-variant); }
+.theme-chip { position: absolute; right: 32px; bottom: 64px; z-index: 1; padding: 6px 12px; border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--bg) 80%, transparent); border: 1px solid var(--outline); font-size: 12px; color: var(--on-surface-variant); }
 .hero-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.home-rest { position: relative; z-index: 1; margin: 0 -32px -96px; padding: 0 32px 96px; background: var(--bg); }
+.home-inner { max-width: 1240px; margin: 0 auto; }
 .theme-cta { margin-top: 18px; display: flex; justify-content: center; }
 .section-title { text-align: center; margin: 44px 0 6px; font-size: 24px; font-weight: 700; letter-spacing: -.4px; }
 .section-sub { text-align: center; color: var(--on-surface-variant); margin: 0 0 20px; }
