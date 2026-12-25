@@ -98,11 +98,12 @@
     $("#tg").addEventListener("click", () => api.open_telegram());
     $("#st-pm").textContent = S.presentmon.ready ? (S.presentmon.bundled ? "Bundled Intel PresentMon · ready" : "Custom path · ready") : "NOT FOUND";
     renderThemes();
-    applyGlass(S.glass_on, S.glass_px);
-    setWindowGlass(document.body.dataset.page);
     $("#st-glass").checked = !!S.glass_on;
-    $("#st-glass-px").value = S.glass_px;
-    $("#st-glass-val").textContent = S.glass_px + "px";
+    $("#st-glass-mode").value = S.glass_mode || "auto";
+    $("#st-glass-alpha").value = Math.round((S.glass_alpha == null ? 0.62 : S.glass_alpha) * 100);
+    fillSliders();
+    $("#st-glass-val").textContent = $("#st-glass-alpha").value + "%";
+    setWindowGlass(document.body.dataset.page);
     fillSliders();
     applyTheme(S.theme_id, S.theme_dim, true);
     renderSettings();
@@ -181,8 +182,7 @@
     await api.set_theme(S.theme_id, S.theme_dim);
   });
 
-  /* ------------------------------------------------------------ UI glass blur */
-  let glassSaveTimer = null;
+  /* ------------------------------------------------------------ window glass (Windows backdrop) */
   function fillSliders() {
     document.querySelectorAll("input[type=range].slider").forEach((el) => {
       const pct = ((el.value - el.min) / (el.max - el.min)) * 100;
@@ -190,33 +190,38 @@
     });
   }
   document.addEventListener("input", (e) => { if (e.target.matches && e.target.matches("input[type=range].slider")) fillSliders(); });
-  // Window glass: on every page except Home, the window gets the Windows backdrop (native side).
+
+  // Off on Home (sharp video). On other pages the native window gets the Windows backdrop, and the page
+  // turns transparent only after the native side confirms it (no host = no glass, page stays opaque).
   function setWindowGlass(page) {
     const on = !!S.glass_on && page !== "home";
     const root = document.documentElement;
-    // Only switch the page to transparent once the native window confirms the backdrop (no host = no glass).
-    if (!on || !api || !api.set_window_glass) { root.classList.remove("win-glass"); if (api && api.set_window_glass) api.set_window_glass(false).catch(() => {}); return; }
+    if (!api || !api.set_window_glass) { root.classList.remove("win-glass"); return; }
+    if (!on) { root.classList.remove("win-glass"); api.set_window_glass(false).catch(() => {}); return; }
     api.set_window_glass(true)
       .then((r) => root.classList.toggle("win-glass", !!(r && r.ok)))
       .catch(() => root.classList.remove("win-glass"));
   }
-  function applyGlass(on, px) {
-    const p = Math.max(0, Math.min(30, Number(px) || 0));
-    // Windows sets the blur amount itself, so the intensity slider sets how strong the tint is.
-    document.documentElement.style.setProperty("--glass-tint", (0.25 + (p / 30) * 0.5).toFixed(2));
+  function glassStatus(r) {
+    if (!r) return;
+    $("#st-glass-status").textContent = "Resolved: " + r.mode + " · Windows build " + r.build;
   }
-  $("#st-glass").addEventListener("change", async (e) => {
+  let glassSaveTimer = null;
+  function saveGlass() {
+    S.glass_mode = $("#st-glass-mode").value;
+    S.glass_alpha = Number($("#st-glass-alpha").value) / 100;
+    return api.set_glass(S.glass_on, S.glass_mode, S.glass_alpha).then(glassStatus).catch(() => {});
+  }
+  $("#st-glass").addEventListener("change", (e) => {
     S.glass_on = e.target.checked;
-    applyGlass(S.glass_on, S.glass_px);
     setWindowGlass(document.body.dataset.page);
-    await api.set_glass(S.glass_on, S.glass_px);
+    saveGlass();
   });
-  $("#st-glass-px").addEventListener("input", (e) => {
-    S.glass_px = Number(e.target.value);
-    $("#st-glass-val").textContent = S.glass_px + "px";
-    applyGlass(S.glass_on, S.glass_px);
+  $("#st-glass-mode").addEventListener("change", () => saveGlass());
+  $("#st-glass-alpha").addEventListener("input", (e) => {
+    $("#st-glass-val").textContent = e.target.value + "%";
     clearTimeout(glassSaveTimer);
-    glassSaveTimer = setTimeout(() => api.set_glass(S.glass_on, S.glass_px), 250);
+    glassSaveTimer = setTimeout(saveGlass, 250);
   });
 
   $("#dim").addEventListener("input", (e) => {

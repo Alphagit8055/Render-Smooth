@@ -293,15 +293,3 @@ main::-webkit-scrollbar { width: 10px; }
 main::-webkit-scrollbar-track { background: transparent; }
 main::-webkit-scrollbar-thumb { background: rgba(168,85,247,.42); border-radius: 999px; border: 3px solid transparent; background-clip: padding-box; }
 main::-webkit-scrollbar-thumb:hover { background: rgba(168,85,247,.72); background-clip: padding-box; }
-
-/* ------------------------------------------------ window glass (Windows backdrop, not in-page blur)
-   On every page except Home, the app window gets Windows' Acrylic backdrop (blurs what is behind the
-   window, like the rest of Windows). web_app.py makes WebView2 transparent for this; the page only adds a
-   tint. Intensity sets the tint strength, because Windows fixes the blur amount itself. Home never gets
-   the class, so the video stays sharp and opaque. */
-:root { --glass-tint: 0.45; }
-html.win-glass, html.win-glass body { background: transparent !important; }
-html.win-glass body::before { content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
-  background: rgba(11, 7, 20, var(--glass-tint)); }
-html.win-glass .card { background: color-mix(in srgb, var(--surface-container) 60%, transparent); }
-html.win-glass .topbar { background: rgba(23, 16, 40, .55); }
