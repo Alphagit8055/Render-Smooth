@@ -1,7 +1,7 @@
 """Render Smooth 3.1 — Edge app-window front end.
 
 The UI is plain HTML/CSS/JS in web/ (Render Smooth 3.0 design tokens, Stitch layout), shown in
-an Edge app window (Edge ships with Windows 10/11). System work goes through rs_core; the page
+a native window hosted with WebView2 (the WebView2 Runtime, not the Edge browser, is all that is needed). System work goes through rs_core; the page
 calls it through a loopback HTTP JSON bridge (POST /rpc/<method>, allowlisted in RPC_METHODS).
 A loopback server serves web/ and assets/ so <video> playback works the same in dev and in the exe.
 
@@ -489,57 +489,255 @@ def _start_server(api: "Api"):
     return srv, f"http://127.0.0.1:{srv.server_address[1]}"
 
 
-def _find_browser():
-    """Microsoft Edge ships with Windows 10/11; Chrome is used as a fallback."""
-    roots = [os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"),
-             os.environ.get("ProgramFiles", r"C:\Program Files"),
-             os.environ.get("LOCALAPPDATA", "")]
-    cands = [
-        Path(roots[0]) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
-        Path(roots[1]) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
-        Path(roots[1]) / "Google" / "Chrome" / "Application" / "chrome.exe",
-        Path(roots[0]) / "Google" / "Chrome" / "Application" / "chrome.exe",
-        Path(roots[2]) / "Google" / "Chrome" / "Application" / "chrome.exe",
+# ---- Direct WebView2 host -------------------------------------------------------------------
+# Hosts the page in a native window with Microsoft's WebView2Loader.dll and the WebView2 Runtime
+# already installed with Windows 10/11 (no Edge browser window, no pythonnet, no .NET).
+# COM calls go through vtable indices taken from WebView2.h (ICoreWebView2Environment,
+# ICoreWebView2Controller, ICoreWebView2); completion handlers are small Python COM objects.
+
+_WV2_WM_DESTROY = 0x0002
+_WV2_WM_SIZE = 0x0005
+_WV2_WM_CLOSE = 0x0010
+_WV2_WM_SETICON = 0x0080
+_WV2_WS_OVERLAPPEDWINDOW = 0x00CF0000
+_WV2_WINDOW_SIZE = (1280, 860)
+
+
+def _ftype(ctypes_mod):
+    """WINFUNCTYPE on Windows (stdcall); CFUNCTYPE elsewhere (identical calling convention on x64)."""
+    return getattr(ctypes_mod, "WINFUNCTYPE", ctypes_mod.CFUNCTYPE)
+
+
+def _com_call(ptr, index, restype, argtypes, *args):
+    """Call COM method `index` of the object at `ptr` (vtable slot index, IUnknown = 0..2)."""
+    import ctypes
+    vtbl = ctypes.cast(ptr, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p)))[0]
+    proto = _ftype(ctypes)(restype, ctypes.c_void_p, *argtypes)
+    fn = proto(vtbl[index])
+    return fn(ptr, *args)
+
+
+def _com_object(invoke):
+    """Build a COM object implementing IUnknown + Invoke(HRESULT, void*) for a completion handler.
+
+    Returns (pointer_value, keep_alive). Keep keep_alive referenced while WebView2 may call it.
+    """
+    import ctypes
+    HRESULT = ctypes.c_long
+
+    def _qi(this, riid, ppv):
+        if ppv:
+            ppv[0] = this
+        return 0
+
+    def _invoke(this, hr, arg):
+        try:
+            invoke(hr, arg)
+        except BaseException:  # never let a Python exception unwind into native code
+            pass
+        return 0
+
+    protos = [
+        _ftype(ctypes)(HRESULT, ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p))(_qi),
+        _ftype(ctypes)(ctypes.c_ulong, ctypes.c_void_p)(lambda this: 2),
+        _ftype(ctypes)(ctypes.c_ulong, ctypes.c_void_p)(lambda this: 1),
+        _ftype(ctypes)(HRESULT, ctypes.c_void_p, HRESULT, ctypes.c_void_p)(_invoke),
     ]
-    for c in cands:
-        if str(c) and c.is_file():
-            return c
-    # Edge can live outside the default folders (custom install, other drive).
-    # Ask the Windows App Paths registry key, then fall back to PATH.
-    if os.name == "nt":
-        import winreg
-        for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
-            for exe in ("msedge.exe", "chrome.exe"):
-                try:
-                    with winreg.OpenKey(hive, rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe}") as k:
-                        reg_path = winreg.QueryValue(k, None)
-                except OSError:
-                    continue
-                if reg_path and Path(reg_path).is_file():
-                    return Path(reg_path)
-    import shutil
-    for name in ("msedge", "chrome"):
-        found = shutil.which(name)
-        if found:
-            return Path(found)
-    return None
+    vtbl = (ctypes.c_void_p * 4)(*[ctypes.cast(p, ctypes.c_void_p).value for p in protos])
+    obj = (ctypes.c_void_p * 1)(ctypes.addressof(vtbl))
+    return ctypes.addressof(obj), (protos, vtbl, obj)
+
+
+def _host_webview2(url, user_data_dir, title, icon_path):
+    """Open a native window that shows `url` in WebView2. Returns when the window is closed."""
+    import ctypes
+    from ctypes import wintypes as wt
+
+    if os.name != "nt":
+        raise RuntimeError("WebView2 is only available on Windows.")
+
+    HRESULT = ctypes.c_long
+    LRESULT = ctypes.c_ssize_t
+    WNDPROC = _ftype(ctypes)(LRESULT, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
+
+    class RECT(ctypes.Structure):
+        _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long),
+                    ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
+
+    class MSG(ctypes.Structure):
+        _fields_ = [("hwnd", wt.HWND), ("message", wt.UINT), ("wParam", wt.WPARAM),
+                    ("lParam", wt.LPARAM), ("time", wt.DWORD), ("pt_x", ctypes.c_long),
+                    ("pt_y", ctypes.c_long)]
+
+    class WNDCLASSEXW(ctypes.Structure):
+        _fields_ = [("cbSize", wt.UINT), ("style", wt.UINT), ("lpfnWndProc", WNDPROC),
+                    ("cbClsExtra", ctypes.c_int), ("cbWndExtra", ctypes.c_int),
+                    ("hInstance", wt.HINSTANCE), ("hIcon", wt.HICON), ("hCursor", wt.HANDLE),
+                    ("hbrBackground", wt.HANDLE), ("lpszMenuName", wt.LPCWSTR),
+                    ("lpszClassName", wt.LPCWSTR), ("hIconSm", wt.HICON)]
+
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    ole32 = ctypes.WinDLL("ole32")
+    loader_path = core.asset("WebView2Loader.dll")
+    if not Path(loader_path).is_file():
+        raise RuntimeError(f"WebView2Loader.dll is missing ({loader_path}).")
+    loader = ctypes.WinDLL(str(loader_path))
+
+    user32.RegisterClassExW.argtypes = [ctypes.POINTER(WNDCLASSEXW)]
+    user32.RegisterClassExW.restype = wt.ATOM
+    user32.CreateWindowExW.argtypes = [wt.DWORD, wt.LPCWSTR, wt.LPCWSTR, wt.DWORD, ctypes.c_int,
+                                       ctypes.c_int, ctypes.c_int, ctypes.c_int, wt.HWND,
+                                       wt.HMENU, wt.HINSTANCE, wt.LPVOID]
+    user32.CreateWindowExW.restype = wt.HWND
+    user32.DefWindowProcW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
+    user32.DefWindowProcW.restype = LRESULT
+    user32.ShowWindow.argtypes = [wt.HWND, ctypes.c_int]
+    user32.DestroyWindow.argtypes = [wt.HWND]
+    user32.PostQuitMessage.argtypes = [ctypes.c_int]
+    user32.GetClientRect.argtypes = [wt.HWND, ctypes.POINTER(RECT)]
+    user32.GetMessageW.argtypes = [ctypes.POINTER(MSG), wt.HWND, wt.UINT, wt.UINT]
+    user32.GetMessageW.restype = ctypes.c_int
+    user32.TranslateMessage.argtypes = [ctypes.POINTER(MSG)]
+    user32.DispatchMessageW.argtypes = [ctypes.POINTER(MSG)]
+    user32.DispatchMessageW.restype = LRESULT
+    user32.LoadImageW.argtypes = [wt.HINSTANCE, wt.LPCWSTR, wt.UINT, ctypes.c_int, ctypes.c_int, wt.UINT]
+    user32.LoadImageW.restype = wt.HANDLE
+    user32.SendMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
+    user32.SendMessageW.restype = LRESULT
+    user32.GetSystemMetrics.argtypes = [ctypes.c_int]
+    gdi32.CreateSolidBrush.argtypes = [wt.DWORD]
+    gdi32.CreateSolidBrush.restype = wt.HANDLE
+    kernel32.GetModuleHandleW.argtypes = [wt.LPCWSTR]
+    kernel32.GetModuleHandleW.restype = wt.HMODULE
+    loader.CreateCoreWebView2EnvironmentWithOptions.argtypes = [
+        wt.LPCWSTR, wt.LPCWSTR, ctypes.c_void_p, ctypes.c_void_p]
+    loader.CreateCoreWebView2EnvironmentWithOptions.restype = HRESULT
+
+    ole32.CoInitializeEx(None, 0x2)  # COINIT_APARTMENTTHREADED: WebView2 needs an STA UI thread
+
+    state = {"env": None, "ctrl": None, "webview": None, "error": None, "hwnd": None}
+    keep = []  # keeps ctypes callbacks and handler objects alive
+
+    def fail(message):
+        state["error"] = message
+        if state["hwnd"]:
+            user32.DestroyWindow(state["hwnd"])
+
+    def resize():
+        if not state["ctrl"]:
+            return
+        rc = RECT()
+        user32.GetClientRect(state["hwnd"], ctypes.byref(rc))
+        _com_call(state["ctrl"], 6, HRESULT, [RECT], rc)  # ICoreWebView2Controller::put_Bounds
+
+    def on_controller(hr, ctrl):
+        if hr < 0 or not ctrl:
+            return fail(f"WebView2 could not create its window (HRESULT 0x{hr & 0xFFFFFFFF:08X}).")
+        state["ctrl"] = ctrl
+        out = ctypes.c_void_p()
+        _com_call(ctrl, 25, HRESULT, [ctypes.POINTER(ctypes.c_void_p)], ctypes.byref(out))
+        state["webview"] = out.value
+        _com_call(ctrl, 4, HRESULT, [ctypes.c_int], 1)  # put_IsVisible
+        resize()
+        _com_call(out.value, 5, HRESULT, [ctypes.c_wchar_p], url)  # ICoreWebView2::Navigate
+
+    ctrl_handler, ctrl_keep = _com_object(on_controller)
+    keep.append(ctrl_keep)
+
+    def on_environment(hr, env):
+        if hr < 0 or not env:
+            return fail(
+                "WebView2 Runtime was not found or could not start (HRESULT "
+                f"0x{hr & 0xFFFFFFFF:08X}). Install the Microsoft Edge WebView2 Runtime from "
+                "https://developer.microsoft.com/microsoft-edge/webview2/ and try again.")
+        state["env"] = env
+        # ICoreWebView2Environment::CreateCoreWebView2Controller(parent, handler)
+        hr2 = _com_call(env, 3, HRESULT, [wt.HWND, ctypes.c_void_p], state["hwnd"], ctrl_handler)
+        if hr2 < 0:
+            fail(f"WebView2 could not attach to the window (HRESULT 0x{hr2 & 0xFFFFFFFF:08X}).")
+
+    env_handler, env_keep = _com_object(on_environment)
+    keep.append(env_keep)
+
+    @WNDPROC
+    def wndproc(hwnd, msg, wp, lp):
+        if msg == _WV2_WM_SIZE:
+            resize()
+            return 0
+        if msg == _WV2_WM_CLOSE:
+            user32.DestroyWindow(hwnd)
+            return 0
+        if msg == _WV2_WM_DESTROY:
+            user32.PostQuitMessage(0)
+            return 0
+        return user32.DefWindowProcW(hwnd, msg, wp, lp)
+    keep.append(wndproc)
+
+    hinst = kernel32.GetModuleHandleW(None)
+    wc = WNDCLASSEXW()
+    wc.cbSize = ctypes.sizeof(WNDCLASSEXW)
+    wc.lpfnWndProc = wndproc
+    wc.hInstance = hinst
+    wc.lpszClassName = "RenderSmoothWindow"
+    wc.hbrBackground = gdi32.CreateSolidBrush(0x0D0B12)  # dark background until the page paints
+    user32.RegisterClassExW(ctypes.byref(wc))  # returns 0 if already registered; that is fine
+
+    w, h = _WV2_WINDOW_SIZE
+    sw, sh = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
+    x, y = max(0, (sw - w) // 2), max(0, (sh - h) // 2)
+    hwnd = user32.CreateWindowExW(0, "RenderSmoothWindow", title, _WV2_WS_OVERLAPPEDWINDOW,
+                                  x, y, w, h, None, None, hinst, None)
+    if not hwnd:
+        raise ctypes.WinError(ctypes.get_last_error())
+    state["hwnd"] = hwnd
+    if icon_path and Path(icon_path).is_file():
+        IMAGE_ICON, LR_LOADFROMFILE, LR_DEFAULTSIZE = 1, 0x0010, 0x0040
+        big = user32.LoadImageW(None, str(icon_path), IMAGE_ICON, 0, 0, LR_LOADFROMFILE | LR_DEFAULTSIZE)
+        small = user32.LoadImageW(None, str(icon_path), IMAGE_ICON, 16, 16, LR_LOADFROMFILE)
+        if big:
+            user32.SendMessageW(hwnd, _WV2_WM_SETICON, 1, big)
+        if small:
+            user32.SendMessageW(hwnd, _WV2_WM_SETICON, 0, small)
+    user32.ShowWindow(hwnd, 5)  # SW_SHOW
+
+    Path(user_data_dir).mkdir(parents=True, exist_ok=True)
+    hr = loader.CreateCoreWebView2EnvironmentWithOptions(None, str(user_data_dir), None, env_handler)
+    if hr < 0:
+        fail(f"WebView2 Runtime was not found (HRESULT 0x{hr & 0xFFFFFFFF:08X}). Install the Microsoft "
+             "Edge WebView2 Runtime from https://developer.microsoft.com/microsoft-edge/webview2/.")
+
+    msg = MSG()
+    while True:
+        got = user32.GetMessageW(ctypes.byref(msg), None, 0, 0)
+        if got == 0:  # WM_QUIT
+            break
+        if got == -1:
+            raise ctypes.WinError(ctypes.get_last_error())
+        user32.TranslateMessage(ctypes.byref(msg))
+        user32.DispatchMessageW(ctypes.byref(msg))
+
+    # Teardown: close the controller, then release COM references.
+    if state["ctrl"]:
+        try:
+            _com_call(state["ctrl"], 24, HRESULT, [])  # Close
+        except OSError:
+            pass
+        _com_call(state["ctrl"], 2, ctypes.c_ulong, [])  # Release
+    if state["webview"]:
+        _com_call(state["webview"], 2, ctypes.c_ulong, [])
+    if state["env"]:
+        _com_call(state["env"], 2, ctypes.c_ulong, [])
+    if state["error"]:
+        raise RuntimeError(state["error"])
 
 
 def _run_app(api: "Api"):
-    import subprocess
     srv, base = _start_server(api)
-    browser = _find_browser()
-    if browser is None:
-        raise RuntimeError("Microsoft Edge (or Chrome) was not found. Edge ships with Windows 10/11.")
     profile = core.DATA_DIR / "webui"
-    profile.mkdir(parents=True, exist_ok=True)
-    proc = subprocess.Popen([
-        str(browser), f"--app={base}/index.html", f"--user-data-dir={profile}",
-        "--window-size=1280,860", "--window-position=80,60",
-        "--no-first-run", "--no-default-browser-check", "--disable-features=Translate",
-    ])
     try:
-        proc.wait()
+        _host_webview2(f"{base}/index.html", profile, core.APP, core.asset("logo.ico"))
     finally:
         # Closing the window stops every background job cleanly.
         if api.booster:
@@ -547,6 +745,7 @@ def _run_app(api: "Api"):
         if api.pm_monitor:
             api.pm_monitor.stop()
         srv.shutdown()
+
 
 
 def main():

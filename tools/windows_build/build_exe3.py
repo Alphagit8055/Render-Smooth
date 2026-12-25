@@ -258,6 +258,10 @@ def main():
         fp = assets / fn
         assert fp.is_file(), f"Missing asset: {fp}"
         entries.append((f"assets\\{fn}", str(fp), True, "b"))
+    wv2 = assets / "WebView2Loader.dll"
+    assert wv2.is_file() and wv2.stat().st_size == 161864, "WebView2Loader.dll (pywebview 6.2.1 win-x64) expected"
+    entries.append(("WebView2Loader.dll", str(wv2), True, "b"))
+    entries.append(("assets\\WebView2Loader.dll", str(wv2), True, "b"))
     entries.append(("PYZ.pyz", str(NEW_PYZ), False, "z"))
 
     arch_only = BUILD / "arch_only.bin"
@@ -291,7 +295,7 @@ def main():
     keys = set(arch.toc.keys())
     for key in ("rendersmooth", "PYZ.pyz", "python315.dll", "_tkinter.pyd", "psutil\\_psutil_windows.pyd",
                 "PresentMon.exe", "assets\\logo.ico", "web\\index.html", "web\\app.js", "web\\app.css",
-                "assets\\video.mp4", "assets\\video 8.mp4"):
+                "assets\\video.mp4", "assets\\video 8.mp4", "WebView2Loader.dll"):
         assert key in keys, f"missing entry: {key}"
     assert sum(1 for k in keys if k.startswith("assets\\") and k.endswith(".mp4")) == 8, "8 theme videos expected"
     assert sum(1 for k in keys if k.startswith("assets\\theme_previews\\")) == 9
