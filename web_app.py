@@ -332,6 +332,13 @@ class Api:
         self._save()
         return {"ok": True}
 
+    def set_window_glass(self, mode):
+        """Window-level Windows backdrop (Acrylic) on every page except Home. Native, Windows 11 only."""
+        if _GLASS_POST is None:
+            return {"ok": False}
+        _GLASS_POST(1 if mode else 0)
+        return {"ok": True}
+
     def set_theme(self, theme_id, dim):
         if theme_id in core.THEME_BY_ID:
             self.theme_id = theme_id
@@ -534,6 +541,8 @@ _WV2_WM_CLOSE = 0x0010
 _WV2_WM_SETICON = 0x0080
 _WV2_WS_OVERLAPPEDWINDOW = 0x00CF0000
 _WV2_WINDOW_SIZE = (1280, 860)
+_WM_APP_GLASS = 0x8000 + 7
+_GLASS_POST = None  # set by _host_webview2: post a glass mode (0 = opaque Home, 1 = Windows backdrop)
 
 
 def _ftype(ctypes_mod):
@@ -724,6 +733,48 @@ def _host_webview2(url, user_data_dir, title, icon_path):
                                         on_callback_error)
     keep.append(nav_keep)
 
+    import uuid
+    ctrl2_iid = (ctypes.c_ubyte * 16)(*uuid.UUID("c979903e-d4ca-4228-92eb-47ee3fa96eab").bytes_le)
+
+    class _MARGINS(ctypes.Structure):
+        _fields_ = [("l", ctypes.c_int), ("r", ctypes.c_int), ("t", ctypes.c_int), ("b", ctypes.c_int)]
+
+    def apply_glass(mode):
+        """Runs on the UI thread. mode 1: transparent WebView2 + Windows Acrylic backdrop on the window.
+        mode 0: opaque page colour, no backdrop (Home, and any fallback). Failures fall back to opaque."""
+        ctrl = state.get("ctrl")
+        if not ctrl:
+            return
+        want_glass = bool(mode)
+        ok = False
+        try:
+            dwm = ctypes.WinDLL("dwmapi")
+            dwm.DwmExtendFrameIntoClientArea.argtypes = [wt.HWND, ctypes.c_void_p]
+            dwm.DwmExtendFrameIntoClientArea.restype = ctypes.c_long
+            dwm.DwmSetWindowAttribute.argtypes = [wt.HWND, wt.DWORD, ctypes.c_void_p, wt.DWORD]
+            dwm.DwmSetWindowAttribute.restype = ctypes.c_long
+            if want_glass and not state.get("extended"):
+                m = _MARGINS(-1, -1, -1, -1)  # extend the frame into the whole client area
+                dwm.DwmExtendFrameIntoClientArea(state["hwnd"], ctypes.byref(m))
+                state["extended"] = True
+            v = ctypes.c_int(3 if want_glass else 1)  # DWMWA_SYSTEMBACKDROP_TYPE: 3 Acrylic, 1 none
+            hr_bd = dwm.DwmSetWindowAttribute(state["hwnd"], 38, ctypes.byref(v), ctypes.sizeof(v))
+            ok = want_glass and hr_bd == 0
+            if want_glass and hr_bd != 0:
+                _wv2_log(f"window backdrop not supported here (HRESULT {hr_text(hr_bd)}); keeping the opaque page")
+        except OSError:
+            ok = False
+        if state.get("ctrl2") is None:
+            out2 = ctypes.c_void_p()
+            hr_qi = _com_call(ctrl, 0, HRESULT, [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)],
+                              ctypes.addressof(ctrl2_iid), ctypes.byref(out2))  # QueryInterface
+            state["ctrl2"] = out2.value if hr_qi >= 0 and out2.value else 0
+        if state.get("ctrl2"):
+            # COREWEBVIEW2_COLOR {A,R,G,B} packed little-endian: transparent or the page colour 0B0714
+            colour = 0x00000000 if ok else 0xFF0B0714
+            _com_call(state["ctrl2"], 27, HRESULT, [ctypes.c_uint32], colour)  # put_DefaultBackgroundColor
+        state["glass"] = ok
+
     def on_controller(hr, ctrl):
         _wv2_log(f"controller callback: hr={hr_text(hr)} ctrl={ctrl}")
         if hr < 0 or not ctrl:
@@ -731,6 +782,7 @@ def _host_webview2(url, user_data_dir, title, icon_path):
         # The pointer is only valid during this call; keep our own reference (IUnknown::AddRef).
         _com_call(ctrl, 1, ctypes.c_ulong, [])
         state["ctrl"] = ctrl
+        apply_glass(0)
         out = ctypes.c_void_p()
         _com_call(ctrl, 25, HRESULT, [ctypes.POINTER(ctypes.c_void_p)], ctypes.byref(out))
         state["webview"] = out.value
@@ -816,6 +868,9 @@ def _host_webview2(url, user_data_dir, title, icon_path):
         if msg == _WV2_WM_SIZE:
             resize()
             return 0
+        if msg == _WM_APP_GLASS:
+            apply_glass(wp)
+            return 0
         if msg == _WV2_WM_CLOSE:
             user32.DestroyWindow(hwnd)
             return 0
@@ -845,6 +900,10 @@ def _host_webview2(url, user_data_dir, title, icon_path):
     if not hwnd:
         raise ctypes.WinError(ctypes.get_last_error())
     state["hwnd"] = hwnd
+    global _GLASS_POST
+    user32.PostMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
+    user32.PostMessageW.restype = wt.BOOL
+    _GLASS_POST = lambda mode: user32.PostMessageW(hwnd, _WM_APP_GLASS, int(mode), 0)
     if icon_path and Path(icon_path).is_file():
         IMAGE_ICON, LR_LOADFROMFILE, LR_DEFAULTSIZE = 1, 0x0010, 0x0040
         big = user32.LoadImageW(None, str(icon_path), IMAGE_ICON, 0, 0, LR_LOADFROMFILE | LR_DEFAULTSIZE)
