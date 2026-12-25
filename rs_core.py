@@ -1812,3 +1812,47 @@ def bind_mousewheel(widget, target_widget):
     widget.bind("<MouseWheel>", _on_wheel, add="+")
 
 
+
+
+# --------------------------------------------------------------------------- process start-up helpers (no tkinter)
+def _enable_windows_dpi_awareness():
+    """Sharp rendering on high-DPI screens (per-monitor v2 when available)."""
+    if not IS_WIN:
+        return
+    try:
+        u32 = ctypes.windll.user32
+        try:
+            u32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+            return
+        except Exception:
+            pass
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+            return
+        except Exception:
+            pass
+        u32.SetProcessDPIAware()
+    except Exception:
+        pass
+
+
+def _crash_log(text):
+    """Append a startup/runtime crash to %APPDATA%\\RenderSmooth\\crash.log and return its path."""
+    path = DATA_DIR / "crash.log"
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(f"\n[{datetime.datetime.now():%Y-%m-%d %H:%M:%S}] {APP} {VERSION}\n{text}\n")
+    except OSError:
+        pass
+    return path
+
+
+def _set_windows_app_identity():
+    """Give the process its own AppUserModelID so the taskbar uses Render Smooth's icon."""
+    if not IS_WIN:
+        return
+    try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("AlphaN.RenderSmooth.3")
+    except Exception:
+        pass

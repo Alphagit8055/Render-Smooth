@@ -124,7 +124,7 @@ def _closure(seed):
 
 
 def _compile_jobs(app_script, new_mods):
-    jobs = [{"dest_name": "rendersmooth", "src_path": str(app_script), "co_filename": "rendersmooth.py",
+    jobs = [{"dest_name": "rendersmooth", "src_path": str(app_script), "co_filename": "render_smooth_app.py",
              "optimize": 0, "out_file": "s_rendersmooth.bin"}]
     z = zipfile.ZipFile(STDLIB_ZIP)
     BUILD.joinpath("stdlib_src").mkdir(exist_ok=True)
