@@ -114,7 +114,8 @@
     v.poster = still;
     // Theme colour drives the fade, the solid area below the hero, and the text scrim together.
     document.documentElement.style.setProperty("--bg", t.bg || "#0B0714");
-    $("#hero-dim").style.setProperty("--dim-pct", Math.round(Math.min(0.85, 0.3 + dim) * 100) + "%");
+    // Uniform black dim from the Themes slider (black, not theme-coloured); the bottom fade is in CSS.
+    $("#hero-dim").style.setProperty("--dim-pct", Math.round(Math.max(0, Math.min(0.85, dim)) * 60) + "%");
     $("#theme-chip").textContent = "Theme: " + t.name;
     const reduceMotion = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
     if (t.video) {
