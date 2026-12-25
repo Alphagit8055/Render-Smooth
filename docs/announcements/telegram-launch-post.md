@@ -16,22 +16,21 @@ Caption (plain text, under Telegram's 1024-character limit):
 ---
 🚀 Render Smooth update is live, with MuMu Player support!
 
-Render Smooth now works with GameLoop and MuMu Player (NEMU v4, MuMuVMM 12 / v5.x and MuMu 6.0). It finds and fixes the settings that cause stutter and uneven frame pacing.
+Render Smooth now works with GameLoop and MuMu Player. It finds and fixes the settings that cause stutter and uneven frame pacing.
 
 ✨ What's new
 • MuMu Player support, detected automatically
-• Diagnose: Render Health score for virtualization, GPU routing and power
 • FPS & Frame Time: live FPS, 1% lows, P99 frame time (PresentMon, bundled)
 • Fixes: reversible Windows settings, all backed up
 • Live Boost with live monitoring
-• 9 themes, window glass and an Activity Log
+• 9 themes, window glass, Activity Log
 
 📈 Results from our test PC (yours will vary)
 ✅ ~8% FPS boost
 ✅ 22% fewer stutters (4.9% → 3.8%)
 ✅ Tighter frame pacing and stabilized 1% lows
 
-🛡 Safe by design: no DLL injection, no render hooks, no emulator memory or file edits, anti-cheat processes never touched, and every change can be undone.
+🛡 Safe by design: no DLL injection, no render hooks, no emulator memory edits, and every change can be undone.
 
 ⬇️ Download (Windows 10/11, 64-bit): github.com/Alphagit8055/Render-Smooth/releases/latest
 
