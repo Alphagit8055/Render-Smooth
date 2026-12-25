@@ -74,6 +74,23 @@ Every change is an ordinary Windows setting. The original value is saved first, 
 
 ---
 
+## 🎯 Games you can run on the supported emulators
+
+Render Smooth tunes the emulator, not the game. These games run on the emulators above and benefit from the fixes:
+
+<p align="center">
+  <img src="docs/logos/pubg-mobile-logo.png" alt="PUBG Mobile" height="110">&nbsp;&nbsp;&nbsp;&nbsp;
+  <img src="docs/logos/bgmi-logo.png" alt="Battlegrounds Mobile India (BGMI)" height="110">
+</p>
+
+- **PUBG Mobile**
+- **Battlegrounds Mobile India (BGMI)**
+
+Game logos are trademarks of their owners (see the disclaimer below). Check your emulator's
+own app store or game-support page to confirm a title runs on your build.
+
+---
+
 ## 🎮 Supported emulators
 
 | Emulator | Status |
