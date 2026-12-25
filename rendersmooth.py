@@ -2289,6 +2289,35 @@ class ScrollablePage(tk.Frame):
 
 
 # --------------------------------------------------------------------------- main application
+class TopNavItem(tk.Frame):
+    """Stitch 'floating pill' navigation tab: label with a violet underline when active."""
+
+    def __init__(self, parent, key, label, on_click):
+        super().__init__(parent, bg=SURFACE_CONTAINER_LOW, cursor="hand2")
+        self.key = key
+        self.on_click = on_click
+        self.active = False
+        self.lbl = tk.Label(self, text=label, bg=SURFACE_CONTAINER_LOW, fg=ON_SURFACE_VARIANT,
+                            font=("Segoe UI", 10), padx=12, pady=6, cursor="hand2")
+        self.lbl.pack(fill="x")
+        self.bar = tk.Frame(self, height=2, bg=SURFACE_CONTAINER_LOW)
+        self.bar.pack(fill="x", padx=10)
+        for w in (self, self.lbl, self.bar):
+            w.bind("<Button-1>", lambda _e: self.on_click(self.key))
+            w.bind("<Enter>", lambda _e: self._hover(True))
+            w.bind("<Leave>", lambda _e: self._hover(False))
+
+    def _hover(self, on):
+        if not self.active:
+            self.lbl.config(fg=ON_SURFACE if on else ON_SURFACE_VARIANT)
+
+    def set_active(self, on):
+        self.active = bool(on)
+        self.lbl.config(fg=ON_SURFACE if on else ON_SURFACE_VARIANT,
+                        font=("Segoe UI", 10, "bold") if on else ("Segoe UI", 10))
+        self.bar.config(bg=PRIMARY_GLOW if on else SURFACE_CONTAINER_LOW)
+
+
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
@@ -2551,8 +2580,9 @@ class App(tk.Tk):
         )
 
     def _page_heading(self, parent, title, subtitle):
+        # grid, not pack: the page frame also grids its cards (mixing pack+grid in one master raises TclError)
         hdr = tk.Frame(parent, bg=SURFACE)
-        hdr.pack(fill="x", pady=(0, 12))
+        hdr.grid(row=0, column=0, sticky="ew", pady=(0, 12))
         tk.Label(hdr, text=title, bg=SURFACE, fg=ON_SURFACE,
                  font=(self.f_ui, 17, "bold"), anchor="w").pack(anchor="w")
         tk.Label(hdr, text=subtitle, bg=SURFACE, fg=ON_SURFACE_VARIANT,
@@ -2566,28 +2596,23 @@ class App(tk.Tk):
 
         shell = tk.Frame(self, bg=SURFACE)
         shell.grid(row=0, column=0, sticky="nsew")
-        shell.grid_rowconfigure(0, weight=1)
-        shell.grid_columnconfigure(1, weight=1)
+        shell.grid_rowconfigure(1, weight=1)
+        shell.grid_columnconfigure(0, weight=1)
 
-        self._build_sidebar(shell)
-        self._build_workspace(shell)
-        self._build_footer(shell)
+        self._build_sidebar(shell)   # top floating pill navigation (row 0)
+        self._build_workspace(shell)  # page area (row 1)
+        self._build_footer(shell)     # safety strip (row 2)
 
         self._switch_page("home")
-        self._stage.set_theme(THEME_BY_ID[self.theme_id])
-        self._refresh_theme_ui()
 
     def _build_sidebar(self, parent):
-        sb = tk.Frame(parent, bg=SURFACE_CONTAINER_LOW, width=238,
-                      highlightthickness=1, highlightbackground=OUTLINE_VARIANT)
-        sb.grid(row=0, column=0, rowspan=2, sticky="nsw")
-        sb.grid_propagate(False)
-        sb.grid_rowconfigure(2, weight=1)
-        sb.grid_columnconfigure(0, weight=1)
+        """Top navigation pill (Stitch design). Kept under the old name so existing hooks keep working."""
+        bar = tk.Frame(parent, bg=SURFACE_CONTAINER_LOW, highlightthickness=1,
+                       highlightbackground=OUTLINE_VARIANT)
+        bar.grid(row=0, column=0, sticky="ew", padx=24, pady=(14, 0))
 
-        # Brand logo header
-        brand = tk.Frame(sb, bg=SURFACE_CONTAINER_LOW)
-        brand.grid(row=0, column=0, sticky="ew", padx=16, pady=(18, 16))
+        left = tk.Frame(bar, bg=SURFACE_CONTAINER_LOW)
+        left.pack(side="left", padx=(12, 6), pady=6)
         logo_shown = False
         try:
             lp = asset("logo_40.png")
@@ -2599,75 +2624,42 @@ class App(tk.Tk):
                     step = max(1, img.width() // 36)
                     img = img.subsample(step, step)
                 self._side_logo_img = img
-                tk.Label(brand, image=self._side_logo_img, bg=SURFACE_CONTAINER_LOW).pack(side="left", padx=(0, 10))
+                tk.Label(left, image=self._side_logo_img, bg=SURFACE_CONTAINER_LOW).pack(side="left", padx=(0, 8))
                 logo_shown = True
         except Exception:
             logo_shown = False
         if not logo_shown:
-            tk.Label(brand, text="RS", bg=PRIMARY, fg=ON_PRIMARY, font=(self.f_ui, 12, "bold"),
-                     width=2, height=1, padx=4, pady=4).pack(side="left", padx=(0, 10))
-        bt = tk.Frame(brand, bg=SURFACE_CONTAINER_LOW)
-        bt.pack(side="left", fill="x", expand=True)
-        tk.Label(bt, text="Render Smooth", bg=SURFACE_CONTAINER_LOW, fg=ON_SURFACE,
-                 font=(self.f_ui, 12, "bold"), anchor="w").pack(anchor="w")
-        tk.Label(bt, text=f"v{VERSION}  ·  by {DEV}", bg=SURFACE_CONTAINER_LOW, fg=ACCENT_LAVENDER,
-                 font=(self.f_ui, 8), anchor="w").pack(anchor="w")
+            tk.Label(left, text="RS", bg=PRIMARY, fg=ON_PRIMARY, font=(self.f_ui, 10, "bold"),
+                     padx=4, pady=2).pack(side="left", padx=(0, 8))
+        tk.Label(left, text="RENDER SMOOTH", bg=SURFACE_CONTAINER_LOW, fg=ON_SURFACE,
+                 font=(self.f_ui, 11, "bold")).pack(side="left")
+        StatusBadge(left, text=f"v{VERSION}", tone="violet", font_size=7).pack(side="left", padx=(8, 0))
 
-        # Section label
-        tk.Label(sb, text="NAVIGATION", bg=SURFACE_CONTAINER_LOW, fg=TEXT_MUTED,
-                 font=(self.f_ui, 7, "bold"), anchor="w").grid(row=1, column=0, sticky="ew", padx=18, pady=(0, 6))
-
-        # Main nav links
-        nav_wrap = tk.Frame(sb, bg=SURFACE_CONTAINER_LOW)
-        nav_wrap.grid(row=2, column=0, sticky="new", padx=10)
-
-        main_nav = [
-            ("home",       "⌂", "Home"),
-            ("diagnose",   "◎", "Diagnose"),
-            ("fps",        "◈", "FPS & Frame Time"),
-            ("fixes",      "☑", "Fixes"),
-            ("themes",     "▣", "Themes"),
-            ("live",       "⚡", "Live Boost"),
-            ("log",        "≡", "Activity Log"),
-        ]
-        for key, icon, label in main_nav:
-            item = SidebarNavItem(nav_wrap, key, icon, label, self._switch_page)
-            item.pack(fill="x", pady=2)
-            self.nav_items[key] = item
-
-        # PresentMon bundled badge card in sidebar
-        pm_box = self._card(nav_wrap, bg=SURFACE_CONTAINER, border=OUTLINE_VARIANT, padx=10, pady=8)
-        pm_box.pack(fill="x", pady=(16, 4))
-        self.sb_pm_title = tk.Label(pm_box, text="● PresentMon Bundled", bg=SURFACE_CONTAINER,
-                                    fg=ON_SUCCESS_CONTAINER, font=(self.f_ui, 8, "bold"), anchor="w")
-        self.sb_pm_title.pack(anchor="w")
-        self.sb_pm_sub = tk.Label(pm_box, text=f"Intel {BUNDLED_PM_VERSION} built-in · ready",
-                                  bg=SURFACE_CONTAINER, fg=ON_SURFACE_VARIANT, font=(self.f_ui, 8), anchor="w")
-        self.sb_pm_sub.pack(anchor="w", pady=(2, 0))
-
-        # Bottom section: Settings + Admin status + Developer credit
-        bot = tk.Frame(sb, bg=SURFACE_CONTAINER_LOW)
-        bot.grid(row=3, column=0, sticky="sew", padx=10, pady=(8, 14))
-
-        tk.Frame(bot, height=1, bg=OUTLINE_VARIANT).pack(fill="x", padx=6, pady=(0, 8))
-        set_item = SidebarNavItem(bot, "settings", "⚙", "Settings", self._switch_page)
-        set_item.pack(fill="x", pady=(0, 8))
+        right = tk.Frame(bar, bg=SURFACE_CONTAINER_LOW)
+        right.pack(side="right", padx=(6, 12), pady=6)
+        self.sb_admin_badge = StatusBadge(right, text="ADMINISTRATOR", tone="ok", font_size=7)
+        self.sb_admin_badge.pack(side="right", padx=(8, 0))
+        self.btn_admin = PrimaryButton(right, "Restart as Admin", self._admin, variant="primary", padx=10, pady=4)
+        set_item = TopNavItem(right, "settings", "⚙  Settings", self._switch_page)
+        set_item.pack(side="right", padx=(4, 0))
         self.nav_items["settings"] = set_item
 
-        self.sb_admin_card = self._card(bot, bg=SURFACE_CONTAINER, border=OUTLINE_VARIANT, padx=10, pady=8)
-        self.sb_admin_card.pack(fill="x", pady=(0, 8))
-        self.sb_admin_badge = StatusBadge(self.sb_admin_card, text="ADMINISTRATOR", tone="ok", font_size=7)
-        self.sb_admin_badge.pack(anchor="w")
-        self.sb_admin_note = tk.Label(self.sb_admin_card, text="Full privileges active.",
-                                      bg=SURFACE_CONTAINER, fg=ON_SURFACE_VARIANT,
-                                      font=(self.f_ui, 8), anchor="w", wraplength=185, justify="left")
-        self.sb_admin_note.pack(anchor="w", pady=(4, 0))
-        self.btn_admin = PrimaryButton(self.sb_admin_card, "Restart as Admin", self._admin, variant="primary", padx=10, pady=5)
+        nav = tk.Frame(bar, bg=SURFACE_CONTAINER_LOW)
+        nav.pack(side="left", fill="x", expand=True)
+        inner = tk.Frame(nav, bg=SURFACE_CONTAINER_LOW)
+        inner.pack(expand=True)
+        for key, label in (("home", "Home"), ("diagnose", "Diagnose"), ("fps", "FPS & Frame Time"),
+                           ("fixes", "Fixes"), ("live", "Live Boost"), ("log", "Activity Log"),
+                           ("themes", "Themes")):
+            item = TopNavItem(inner, key, label, self._switch_page)
+            item.pack(side="left", padx=2)
+            self.nav_items[key] = item
 
-        cred = tk.Label(bot, text=f"{DEV}  ·  {HANDLE_TAG}", bg=SURFACE_CONTAINER_LOW, fg=ACCENT_LAVENDER,
-                        font=(self.f_ui, 8, "bold"), cursor="hand2")
-        cred.pack(anchor="w", padx=8)
-        cred.bind("<Button-1>", lambda _e: webbrowser.open(TELEGRAM_URL))
+        # Compatibility widgets read/written by status code (never packed, so not visible)
+        self.sb_admin_note = tk.Label(parent, text="")
+        self.sb_pm_title = tk.Label(parent, text="")
+        self.sb_pm_sub = tk.Label(parent, text="")
+        self.sb_admin_card = tk.Frame(parent)
 
         self._update_admin_sidebar()
 
@@ -2684,11 +2676,11 @@ class App(tk.Tk):
             self.sb_admin_badge.set_status("⚠ LIMITED MODE", "warn")
             self.sb_admin_note.config(text="Restart as admin for Hyper-V & ETW capture.")
             if not self.btn_admin.winfo_ismapped():
-                self.btn_admin.pack(fill="x", pady=(6, 0))
+                self.btn_admin.pack(side="right", padx=(0, 8))
 
     def _build_workspace(self, parent):
         self.workspace = tk.Frame(parent, bg=SURFACE)
-        self.workspace.grid(row=0, column=1, sticky="nsew", padx=(16, 16), pady=(14, 6))
+        self.workspace.grid(row=1, column=0, sticky="nsew", padx=(24, 24), pady=(12, 6))
         self.workspace.grid_rowconfigure(0, weight=1)
         self.workspace.grid_columnconfigure(0, weight=1)
 
@@ -2748,19 +2740,21 @@ class App(tk.Tk):
         self._build_themes_page(sp_themes.inner)
 
     def _build_footer(self, parent):
-        foot = tk.Frame(parent, bg=SURFACE_CONTAINER_LOW, padx=16, pady=6,
+        foot = tk.Frame(parent, bg=SURFACE_CONTAINER_LOW, padx=18, pady=7,
                         highlightthickness=1, highlightbackground=OUTLINE_VARIANT)
-        foot.grid(row=1, column=1, sticky="ew", padx=16, pady=(0, 10))
+        foot.grid(row=2, column=0, sticky="ew", padx=24, pady=(0, 10))
         tk.Label(
             foot,
-            text="SAFE BY DESIGN  ·  No DLL injection  ·  No render hooks  ·  No emulator memory/file edits  ·  Anti-cheat protected  ·  Bundled PresentMon  ·  All fixes reversible",
-            bg=SURFACE_CONTAINER_LOW,
-            fg=TEXT_MUTED,
-            font=(self.f_ui, 8),
+            text="SAFE BY DESIGN  ·  No DLL injection  ·  No render hooks  ·  No emulator memory/file edits  ·  Anti-cheat protected  ·  All fixes reversible",
+            bg=SURFACE_CONTAINER_LOW, fg=TEXT_MUTED, font=(self.f_ui, 8),
         ).pack(side="left")
+        cred = tk.Label(foot, text=f"{DEV}  ·  {HANDLE_TAG}", bg=SURFACE_CONTAINER_LOW, fg=ACCENT_LAVENDER,
+                        font=(self.f_ui, 8, "bold"), cursor="hand2")
+        cred.pack(side="right")
+        cred.bind("<Button-1>", lambda _e: webbrowser.open(TELEGRAM_URL))
         self.foot_status = tk.Label(foot, text="Ready", bg=SURFACE_CONTAINER_LOW, fg=ON_SUCCESS_CONTAINER,
                                     font=(self.f_ui, 8, "bold"))
-        self.foot_status.pack(side="right")
+        self.foot_status.pack(side="right", padx=(0, 14))
 
     def _switch_page(self, key):
         if key not in self.pages:
@@ -2790,28 +2784,80 @@ class App(tk.Tk):
     def _build_home_page(self, p):
         p.grid_columnconfigure(0, weight=1)
 
-        # Full-width dimmed theme stage (video / PNG) -- replaces the old static banner image
-        self.home_stage = tk.Canvas(p, height=250, bg="#05030a", highlightthickness=0, bd=0)
+        # Row 0: full-width dimmed theme stage (video / PNG) with the Stitch hero overlaid
+        self.home_stage = tk.Canvas(p, height=430, bg="#05030a", highlightthickness=0, bd=0)
         self.home_stage.grid(row=0, column=0, sticky="ew", pady=(0, 10))
         self._stage_img = self.home_stage.create_image(0, 0, anchor="nw")
-        self._stage_title = self.home_stage.create_text(
-            24, 200, anchor="sw", text="RENDER SMOOTH 3.0", fill="#F5EEFB",
-            font=(self.f_ui, 24, "bold"))
-        self._stage_sub = self.home_stage.create_text(
-            26, 232, anchor="sw", text="", fill="#C084FC", font=(self.f_ui, 10, "bold"))
+        self._stage_sub = self.home_stage.create_text(24, 420, anchor="sw", text="", fill="#C084FC",
+                                                      font=(self.f_ui, 9, "bold"))
+        hero_box = tk.Frame(self.home_stage, bg="#0E0919", highlightthickness=1,
+                            highlightbackground=OUTLINE, padx=28, pady=20)
+        tk.Label(hero_box, text="GAMELOOP & MUMU OPTIMIZER", bg="#0E0919", fg=ACCENT_LAVENDER,
+                 font=(self.f_ui, 9, "bold")).pack()
+        tk.Label(hero_box, text="RENDER SMOOTH", bg="#0E0919", fg=ON_SURFACE,
+                 font=(self.f_ui, 34, "bold")).pack(pady=(2, 4))
+        tk.Label(hero_box, text=("Eliminate emulator micro-stutters, lock silky frame pacing, and monitor "
+                                 "real-time PresentMon telemetry, with zero DLL injection and 100% anti-cheat safety."),
+                 bg="#0E0919", fg=ON_SURFACE_VARIANT, font=(self.f_ui, 10), wraplength=620,
+                 justify="center").pack()
+        badges = tk.Frame(hero_box, bg="#0E0919")
+        badges.pack(pady=(10, 12))
+        StatusBadge(badges, text="0 DLL Injections", tone="ok", font_size=8).pack(side="left", padx=3)
+        StatusBadge(badges, text="1-Click Reversible", tone="violet", font_size=8).pack(side="left", padx=3)
+        StatusBadge(badges, text="Read-Only ETW", tone="teal", font_size=8).pack(side="left", padx=3)
+        StatusBadge(badges, text=f"PresentMon {BUNDLED_PM_VERSION} Built-In", tone="ok", font_size=8).pack(side="left", padx=3)
+        acts = tk.Frame(hero_box, bg="#0E0919")
+        acts.pack()
+        PrimaryButton(acts, "RUN DIAGNOSIS", self.run_diagnosis, variant="primary", padx=18, pady=8).pack(side="left", padx=4)
+        PrimaryButton(acts, "View FPS Panel", lambda: self._switch_page("fps"), variant="ghost", padx=14, pady=8).pack(side="left", padx=4)
+        PrimaryButton(acts, "Live Boost", lambda: self._switch_page("live"), variant="teal", padx=14, pady=8).pack(side="left", padx=4)
+        self._hero_win = self.home_stage.create_window(0, 0, window=hero_box, anchor="center")
+
         self.home_stage.bind("<Configure>", self._on_stage_cfg)
         self._stage = ThemeStage(self.home_stage, self._stage_img)
         self._stage.set_dim(self.theme_dim)
 
-        # Theme Selection button (below the stage, opens the Theme page)
+        # Row 1: Theme Selection button (below the stage, opens the Themes page)
         tbar = tk.Frame(p, bg=SURFACE)
         tbar.grid(row=1, column=0, sticky="ew", pady=(0, 12))
         self.home_theme_btn = PrimaryButton(tbar, "", lambda: self._switch_page("themes"),
                                             variant="primary", padx=16, pady=8)
         self.home_theme_btn.pack(anchor="w")
 
-        # Hero Banner Card (Render Smooth 3.0 branding + Health Score)
+        # Row 2: "Everything You Need" feature cards (Stitch design)
+        fhdr = tk.Frame(p, bg=SURFACE)
+        fhdr.grid(row=2, column=0, sticky="ew", pady=(4, 8))
+        tk.Label(fhdr, text="Everything You Need for Silky Frame Pacing", bg=SURFACE, fg=ON_SURFACE,
+                 font=(self.f_ui, 14, "bold")).pack(side="left")
+        tk.Label(fhdr, text="Select any module to jump straight in", bg=SURFACE, fg=TEXT_MUTED,
+                 font=(self.f_ui, 8)).pack(side="right")
+        fgrid = tk.Frame(p, bg=SURFACE)
+        fgrid.grid(row=3, column=0, sticky="ew", pady=(0, 12))
+        features = [
+            ("Smart Diagnose", "10-point hardware, hypervisor, GPU scheduling, and power-plan audit with an instant Render Health score.", "Open Diagnose →", "diagnose", "◎", SECONDARY_CONTAINER, ON_SECONDARY_CONTAINER),
+            ("FPS & Frame Time", "Track Live FPS, 1% lows, P99 frame time, jitter smoothness, and stutter spikes in real time via PresentMon.", "Open Telemetry →", "fps", "◈", PRIMARY_CONTAINER, ON_PRIMARY_CONTAINER),
+            ("Reversible Fixes", "Force high-performance GPU routing, disable fullscreen optimizations, and clear shader caches safely.", "Open Fixes →", "fixes", "☑", SECONDARY_CONTAINER, ON_SECONDARY_CONTAINER),
+            ("Live Boost", "Auto-elevate emulator engines, opt out of EcoQoS throttling, and tame noisy background apps on launch.", "Open Live Boost →", "live", "⚡", PRIMARY_CONTAINER, ON_PRIMARY_CONTAINER),
+        ]
+        for i in range(4):
+            fgrid.grid_columnconfigure(i, weight=1, uniform="home_features")
+        for i, (title, desc, link, key, glyph, ibg, ifg) in enumerate(features):
+            card = self._card(fgrid, bg=SURFACE_CONTAINER, border=OUTLINE_VARIANT, padx=14, pady=12)
+            card.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 6, 0 if i == 3 else 6))
+            tk.Label(card, text=glyph, bg=ibg, fg=ifg, font=(self.f_ui, 12, "bold"), width=2, pady=4).pack(anchor="w")
+            tk.Label(card, text=title, bg=SURFACE_CONTAINER, fg=ON_SURFACE, font=(self.f_ui, 11, "bold"),
+                     anchor="w").pack(anchor="w", pady=(10, 2))
+            tk.Label(card, text=desc, bg=SURFACE_CONTAINER, fg=ON_SURFACE_VARIANT, font=(self.f_ui, 9),
+                     wraplength=200, justify="left", anchor="w").pack(anchor="w")
+            lk = tk.Label(card, text=link, bg=SURFACE_CONTAINER, fg=ACCENT_LAVENDER, font=(self.f_ui, 9, "bold"),
+                          cursor="hand2", anchor="w")
+            lk.pack(anchor="w", pady=(10, 0))
+            for w in (card, lk):
+                w.bind("<Button-1>", lambda _e, k=key: self._switch_page(k))
+
+        # Row 4+: existing health card, live overview and quick controls (unchanged logic)
         hero = self._card(p, bg=SURFACE_CONTAINER, border=OUTLINE, padx=18, pady=14)
+        hero.grid(row=4, column=0, sticky="ew", pady=(0, 12))
         hero.grid(row=2, column=0, sticky="ew", pady=(0, 12))
         hero.grid_columnconfigure(0, weight=1)
 
@@ -2859,7 +2905,7 @@ class App(tk.Tk):
 
         # Row 1: 4 Live Status Overview Cards
         ov = tk.Frame(p, bg=SURFACE)
-        ov.grid(row=3, column=0, sticky="ew", pady=(0, 12))
+        ov.grid(row=5, column=0, sticky="ew", pady=(0, 12))
         for i in range(4):
             ov.grid_columnconfigure(i, weight=1, uniform="home_ov")
 
@@ -2921,7 +2967,7 @@ class App(tk.Tk):
 
         # Row 2: Interactive Quick Controls Card (WORKING CHECKBOXES + LIVE STATUS INDICATORS!)
         qcard = self._card(p, bg=SURFACE_CONTAINER, border=OUTLINE, padx=16, pady=13)
-        qcard.grid(row=4, column=0, sticky="ew", pady=(0, 12))
+        qcard.grid(row=6, column=0, sticky="ew", pady=(0, 12))
         qcard.grid_columnconfigure(0, weight=1)
         qcard.grid_columnconfigure(1, weight=1)
 
@@ -3018,7 +3064,7 @@ class App(tk.Tk):
 
         # Row 3: Live Telemetry & System Snapshot Strip
         snap = self._card(p, bg=SURFACE_CONTAINER, border=OUTLINE_VARIANT, padx=14, pady=10)
-        snap.grid(row=5, column=0, sticky="ew", pady=(0, 4))
+        snap.grid(row=7, column=0, sticky="ew", pady=(0, 4))
         sh = tk.Frame(snap, bg=SURFACE_CONTAINER)
         sh.pack(fill="x")
         tk.Label(sh, text="LIVE STATUS SNAPSHOT", bg=SURFACE_CONTAINER, fg=ACCENT_LAVENDER,
@@ -3048,8 +3094,8 @@ class App(tk.Tk):
     def _on_stage_cfg(self, e):
         try:
             self._stage.on_resize(e.width, e.height)
-            self.home_stage.coords(self._stage_title, 24, e.height - 34)
-            self.home_stage.coords(self._stage_sub, 26, e.height - 12)
+            self.home_stage.coords(self._hero_win, e.width // 2, max(200, e.height // 2 - 8))
+            self.home_stage.coords(self._stage_sub, 24, e.height - 12)
         except Exception:
             pass
 
@@ -5112,9 +5158,20 @@ def _show_fatal(text, path):
         pass
 
 
+def _set_windows_app_identity():
+    """Give the process its own AppUserModelID so the taskbar uses Render Smooth's icon."""
+    if not IS_WIN:
+        return
+    try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("AlphaN.RenderSmooth.3")
+    except Exception:
+        pass
+
+
 def main():
     try:
         _enable_windows_dpi_awareness()
+        _set_windows_app_identity()
         if psutil is None:
             r = tk.Tk()
             r.withdraw()
