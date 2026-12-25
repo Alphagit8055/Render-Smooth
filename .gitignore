@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Build output (release exes are attached to GitHub releases, not committed)
+build/
+dist/
+*.exe
+!assets/PresentMon.exe
+
+# Local tooling and agent folders (not part of the app)
+.agents/
+node_modules/
+.cache/
+
+# Runtime data and logs
+*.log
+webview2.log
+crash.log
+backup.json
+config.json
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

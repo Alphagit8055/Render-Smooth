@@ -1,6 +1,6 @@
 import av, io, json, zipfile, pathlib
 from PIL import Image
-ASSETS = pathlib.Path("/home/user/Render-Smooth/assets")
+ASSETS = pathlib.Path(__file__).resolve().parents[2] / "assets"
 OUT = pathlib.Path("/tmp/build_rs31/themes.pak")
 FPS, W, H = 20, 640, 360
 VIDEOS = {  # theme id -> source video
