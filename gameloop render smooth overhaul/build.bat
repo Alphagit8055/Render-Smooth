@@ -1,11 +1,27 @@
 @echo off
-REM Builds RenderSmooth.exe (asks for admin on launch). Put logo.png / logo.ico in the assets folder first.
-set ICON=
-if exist assets\logo.ico set ICON=--icon assets\logo.ico
-set DATA=
-if exist assets set DATA=--add-data "assets;assets"
-py -m pip install --upgrade pyinstaller psutil
-py -m PyInstaller --noconsole --onefile --uac-admin --name RenderSmooth %ICON% %DATA% rendersmooth.py
+cd /d "%~dp0"
+echo ===================================================
+echo   Building Render Smooth v3.0 (Windows x64)
+echo ===================================================
+python -m pip install --upgrade pip
+python -m pip install "psutil>=5.9" "pyinstaller>=6.0"
+if not exist "..\assets\logo.ico" (
+    echo [ERROR] ..\assets\logo.ico not found!
+    pause
+    exit /b 1
+)
+python -m PyInstaller --noconfirm --clean --noconsole --onefile --uac-admin ^
+    --name RenderSmooth ^
+    --icon "..\assets\logo.ico" ^
+    --add-data "..\assets\logo.ico;assets" ^
+    --add-data "..\assets\logo_64.png;assets" ^
+    --add-data "..\assets\logo_40.png;assets" ^
+    --add-data "..\assets\header_left.png;assets" ^
+    --add-data "..\assets\header_right.png;assets" ^
+    --add-data "..\assets\header_banner_strip.png;assets" ^
+    --add-data "..\assets\header banner.png;assets" ^
+    --add-data "..\assets\logo.png;assets" ^
+    rendersmooth.py
 echo.
-echo Done. Your exe is in the dist folder.
+echo Build complete: dist\RenderSmooth.exe
 pause
