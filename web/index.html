@@ -54,8 +54,6 @@
       </div>
 
       <div class="home-rest"><div class="home-inner">
-      <div class="theme-cta"><button class="btn teal" data-go="themes">Theme Selection</button></div>
-
       <h2 class="section-title">Everything You Need for Silky Frame Pacing</h2>
       <p class="section-sub">Select any module to jump straight in</p>
       <div class="grid g4">
@@ -204,7 +202,10 @@
             <label class="check"><input type="checkbox" id="st-auto"><span class="txt"><b>Auto-start Live Boost</b><span>When a selected emulator is running.</span></span></label>
             <label class="check"><input type="checkbox" id="st-boost"><span class="txt"><b>Raise engine priority</b><span>Used by Live Boost.</span></span></label>
             <label class="check"><input type="checkbox" id="st-lower"><span class="txt"><b>Lower noisy background apps</b><span>Used by Live Boost.</span></span></label>
+            <label class="check"><input type="checkbox" id="st-glass"><span class="txt"><b>UI glass blur</b><span>Blurs the panels and nav behind them.</span></span></label>
           </div>
+          <div style="margin-top:14px"><div class="label" style="margin-bottom:6px">Glass blur intensity <span id="st-glass-val" class="mono">14px</span></div>
+            <input class="slider" type="range" min="0" max="30" id="st-glass-px"></div>
           <div style="margin-top:14px"><div class="label" style="margin-bottom:6px">Extra process names (comma separated)</div>
             <input class="text" id="st-extra" placeholder="e.g. myemulator.exe"></div>
           <div class="row" style="margin-top:12px"><button class="btn primary sm" id="st-save">Save preferences</button><span class="muted" id="st-msg"></span></div>

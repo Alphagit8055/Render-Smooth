@@ -108,6 +108,11 @@ class Api:
             self.theme_dim = max(0.0, min(0.85, float(self.cfg.get("theme_dim", core.DEFAULT_THEME_DIM))))
         except (TypeError, ValueError):
             self.theme_dim = core.DEFAULT_THEME_DIM
+        self.glass_on = bool(self.cfg.get("glass_on", True))
+        try:
+            self.glass_px = max(0, min(30, int(self.cfg.get("glass_px", core.DEFAULT_GLASS_PX))))
+        except (TypeError, ValueError):
+            self.glass_px = core.DEFAULT_GLASS_PX
         self.last_cache_note = self.cfg.get("last_cache_clear", "")
         self.pm_path, self.pm_is_bundled = core.find_presentmon(self.cfg.get("presentmon_path", ""))
 
@@ -127,6 +132,8 @@ class Api:
             "last_cache_clear": self.last_cache_note,
             "theme_id": self.theme_id,
             "theme_dim": round(self.theme_dim, 2),
+            "glass_on": bool(self.glass_on),
+            "glass_px": int(self.glass_px),
         })
 
     def _targets(self):
@@ -151,6 +158,7 @@ class Api:
             "app": core.APP, "version": core.VERSION, "dev": core.DEV, "handle": core.HANDLE_TAG,
             "is_win": core.IS_WIN, "is_admin": core.is_admin() if core.IS_WIN else False,
             "themes": themes, "theme_id": self.theme_id, "theme_dim": self.theme_dim,
+            "glass_on": bool(self.glass_on), "glass_px": int(self.glass_px),
             "profiles": list(core.PROFILES),
             "settings": {
                 "profiles": self.cfg.get("profiles", list(core.PROFILES)),
@@ -333,6 +341,15 @@ class Api:
             pass
         self._save()
         return {"theme_id": self.theme_id, "theme_dim": self.theme_dim}
+
+    def set_glass(self, on, px):
+        self.glass_on = bool(on)
+        try:
+            self.glass_px = max(0, min(30, int(px)))
+        except (TypeError, ValueError):
+            pass
+        self._save()
+        return {"glass_on": self.glass_on, "glass_px": self.glass_px}
 
     # ---- live boost
     def set_boost(self, on, profiles=None, boost=True, lower=False, extra=""):

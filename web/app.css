@@ -190,7 +190,6 @@ body:not([data-page="home"]) .hero-bg { display: none; }
   background: linear-gradient(to bottom, transparent 0%, color-mix(in srgb, var(--dim-color) calc(var(--scrim-max) * 100%), transparent) 100%); }
 .home-inner { position: relative; z-index: 1; }
 .home-inner { max-width: 1240px; margin: 0 auto; }
-.theme-cta { margin-top: 18px; display: flex; justify-content: center; }
 .section-title { text-align: center; margin: 44px 0 6px; font-size: 24px; font-weight: 700; letter-spacing: -.4px; }
 .section-sub { text-align: center; color: var(--on-surface-variant); margin: 0 0 20px; }
 .feature { display: flex; flex-direction: column; gap: 10px; }
@@ -270,3 +269,11 @@ footer .status-line { color: var(--on-surface); }
 
 @media (max-width: 1100px) { .g4 { grid-template-columns: repeat(2, minmax(0,1fr)); } .theme-grid { grid-template-columns: repeat(2, minmax(0,1fr)); } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* ------------------------------------------------ UI glass blur (Settings toggle + intensity) */
+:root { --glass-blur: 14px; }
+.glass-off { --glass-blur: 0px; }
+.card, .topbar, .pills span, .theme-chip, .list {
+  -webkit-backdrop-filter: blur(var(--glass-blur)); backdrop-filter: blur(var(--glass-blur)); }
+.glass-off .topbar, .glass-off .card, .glass-off .pills span, .glass-off .theme-chip, .glass-off .list {
+  -webkit-backdrop-filter: none; backdrop-filter: none; }

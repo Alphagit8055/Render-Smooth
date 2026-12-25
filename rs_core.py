@@ -324,6 +324,7 @@ THEMES = [
 THEME_BY_ID = {t["id"]: t for t in THEMES}
 DEFAULT_THEME = "neon"
 DEFAULT_THEME_DIM = 0.55
+DEFAULT_GLASS_PX = 14
 
 
 def theme_pak_path():
