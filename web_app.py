@@ -733,8 +733,10 @@ def _host_webview2(url, user_data_dir, title, icon_path):
                                         on_callback_error)
     keep.append(nav_keep)
 
-    import uuid
-    ctrl2_iid = (ctypes.c_ubyte * 16)(*uuid.UUID("c979903e-d4ca-4228-92eb-47ee3fa96eab").bytes_le)
+    # IID_ICoreWebView2Controller2 {c979903e-d4ca-4228-92eb-47ee3fa96eab} in GUID byte order.
+    # Written out as bytes: the packaged runtime does not include the 'uuid' standard module.
+    ctrl2_iid = (ctypes.c_ubyte * 16)(0x3e, 0x90, 0x79, 0xc9, 0xca, 0xd4, 0x28, 0x42,
+                                      0x92, 0xeb, 0x47, 0xee, 0x3f, 0xa9, 0x6e, 0xab)
 
     class _MARGINS(ctypes.Structure):
         _fields_ = [("l", ctypes.c_int), ("r", ctypes.c_int), ("t", ctypes.c_int), ("b", ctypes.c_int)]
