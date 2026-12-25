@@ -1155,12 +1155,74 @@ def _run_app(api: "Api"):
 
 
 
+def _create_shortcut(lnk_path: Path, target_exe: str, work_dir: str, desc: str) -> None:
+    """Create a Windows .lnk shortcut using stdlib ctypes COM (IShellLinkW + IPersistFile)."""
+    import ctypes
+    ole32 = ctypes.windll.ole32
+    HRESULT = ctypes.c_long
+    clsid_sl = (ctypes.c_ubyte * 16)(0x01, 0x14, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00,
+                                     0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46)
+    iid_sl = (ctypes.c_ubyte * 16)(0xf9, 0x14, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00,
+                                   0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46)
+    iid_pf = (ctypes.c_ubyte * 16)(0x0b, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                                   0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46)
+    ole32.CoInitialize(None)
+    sl = ctypes.c_void_p()
+    pf = ctypes.c_void_p()
+    try:
+        hr = ole32.CoCreateInstance(ctypes.byref(clsid_sl), None, 1, ctypes.byref(iid_sl), ctypes.byref(sl))
+        if hr < 0 or not sl.value:
+            return
+        _com_call(sl.value, 20, HRESULT, [ctypes.c_wchar_p], target_exe)          # SetPath
+        _com_call(sl.value, 9, HRESULT, [ctypes.c_wchar_p], work_dir)             # SetWorkingDirectory
+        _com_call(sl.value, 7, HRESULT, [ctypes.c_wchar_p], desc)                 # SetDescription
+        _com_call(sl.value, 17, HRESULT, [ctypes.c_wchar_p, ctypes.c_int], target_exe, 0)  # SetIconLocation
+        if _com_call(sl.value, 0, HRESULT, [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)],
+                     ctypes.byref(iid_pf), ctypes.byref(pf)) >= 0 and pf.value:
+            lnk_path.parent.mkdir(parents=True, exist_ok=True)
+            _com_call(pf.value, 6, HRESULT, [ctypes.c_wchar_p, ctypes.c_int], str(lnk_path), 1)  # Save
+    finally:
+        if pf.value:
+            _com_call(pf.value, 2, ctypes.c_ulong, [])
+        if sl.value:
+            _com_call(sl.value, 2, ctypes.c_ulong, [])
+        ole32.CoUninitialize()
+
+
+def _ensure_first_run_shortcuts() -> None:
+    """On first run of the frozen exe, create Desktop and Start Menu shortcuts (never blocks startup)."""
+    if os.name != "nt" or not getattr(sys, "frozen", False):
+        return
+    marker = core.DATA_DIR / ".shortcuts_v1"
+    if marker.exists():
+        return
+    try:
+        import ctypes
+        buf = ctypes.create_unicode_buffer(260)
+        exe = str(Path(sys.executable).resolve())
+        work = str(Path(exe).parent)
+        created = 0
+        for csidl in (0x0010, 0x0002):  # CSIDL_DESKTOPDIRECTORY, CSIDL_PROGRAMS
+            if ctypes.windll.shell32.SHGetFolderPathW(None, csidl, None, 0, buf) == 0 and buf.value:
+                lnk = Path(buf.value) / f"{core.APP}.lnk"
+                _create_shortcut(lnk, exe, work, f"{core.APP} {core.VERSION}")
+                if lnk.is_file():
+                    created += 1
+        if created:
+            core.DATA_DIR.mkdir(parents=True, exist_ok=True)
+            marker.write_text(exe + "\n", encoding="utf-8")
+            _wv2_log(f"first-run shortcuts created ({created})")
+    except Exception as exc:
+        _wv2_log(f"shortcut creation failed: {exc!r}")
+
+
 def main():
     try:
         core._enable_windows_dpi_awareness()
         core._set_windows_app_identity()
         if core.psutil is None:
             raise RuntimeError("The 'psutil' package is missing.")
+        threading.Thread(target=_ensure_first_run_shortcuts, daemon=True).start()
         _run_app(Api())
     except SystemExit:
         raise
