@@ -2,25 +2,99 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-7C3AED.svg)](LICENSE)
 [![Platform: Windows 10/11](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D4.svg)](#requirements)
+[![Latest release](https://img.shields.io/github/v/release/Alphagit8055/Render-Smooth?label=latest%20release)](https://github.com/Alphagit8055/Render-Smooth/releases/latest)
 
 **Render Smooth** is a Windows desktop tool that finds and fixes the settings that cause stutter and
 uneven frame pacing in the **GameLoop** and **MuMu Player** Android emulators. It can also run a
 reversible *Live Boost* while you play, and it shows live FPS and frame-time telemetry from Intel
 PresentMon, which is bundled in the app.
 
-Render Smooth is built around three promises:
+[![Download latest release](https://img.shields.io/badge/Download-Latest%20Release-22C55E?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Alphagit8055/Render-Smooth/releases/latest)
+[![Direct download RenderSmooth.exe](https://img.shields.io/badge/Direct%20Download-RenderSmooth.exe-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Alphagit8055/Render-Smooth/releases/latest/download/RenderSmooth.exe)
+[![Source code](https://img.shields.io/badge/Source%20Code-GitHub-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Alphagit8055/Render-Smooth)
+
+![Render Smooth home page with the Main theme](docs/screenshots/home-hero-1280.png)
+
+---
+
+## ⬇️ Download and install (for everyday users)
+
+You don't need to know anything about programming. Follow these steps.
+
+1. **Check your PC.** You need Windows 10 or Windows 11, 64-bit. Press `Win + Pause`, or open *Settings → System → About*, and look for "64-bit operating system".
+2. **Open the [latest release page](https://github.com/Alphagit8055/Render-Smooth/releases/latest).** Or click the **Download Latest Release** button above.
+3. **Under *Assets*, click `RenderSmooth.exe`.** The file saves to your *Downloads* folder.
+4. **Open the file.** If Windows shows *"Windows protected your PC"*, click **More info**, then **Run anyway**. This happens because the app isn't code-signed yet. Only download it from this page.
+5. **(Optional) Run as Administrator.** Right-click `RenderSmooth.exe` → **Run as administrator**. You only need this for the hypervisor fix and full frame-time capture. Everything else works without it.
+6. **If the Edge WebView2 Runtime is missing,** the app will tell you. Install it from [Microsoft's WebView2 page](https://developer.microsoft.com/microsoft-edge/webview2/). Most Windows 11 PCs already have it.
+7. **First run:** open **Diagnose** and click **Run Diagnosis**. It shows a *Render Health* score and the fixes it recommends. Apply the ones you want from the **Fixes** page. Every change can be undone with **Settings → Undo all fixes**.
+
+**Tip:** Start your emulator first, then open **Live Boost** or **FPS & Frame Time**. Both need the emulator running to show anything.
+
+---
+
+## ✨ Key features
+
+- 🔍 **Diagnose:** checks Windows version, GPU, Hyper-V, the power plan and your emulator installs, then gives a Render Health score.
+- 🛠 **Fixes:** switchable, reversible Windows settings for GPU routing, fullscreen optimisations, power plan, Game Bar, hypervisor and shader caches.
+- 📊 **FPS & Frame Time:** live FPS, 1% lows, P99 frame time and stutter spikes, with live graphs and CSV export.
+- 🚀 **Live Boost:** raises the emulator's priority, opts it out of EcoQoS throttling and can lower noisy background apps while you play.
+- 🎨 **9 themes** with animated home-page backgrounds.
+- 🪟 **Window glass:** Windows' own blur and Mica/Acrylic backdrops (Windows 10 and 11).
+- 📜 **Activity Log:** colour-coded events with copy, save and clear.
+
+---
+
+## 📈 Performance results
+
+These are the results from the maintainer's own test on one PC, comparing before and after applying Render Smooth:
+
+- ✅ **~8% FPS Boost:** Even while pushing more frames, the system handled it perfectly.
+- ✅ **22% FEWER STUTTERS:** The stutter rate dropped from **4.9%** down to **3.8%**!
+- ✅ **Tighter Frame Pacing:** The graph went from a jagged mess to a smooth, dense line.
+- ✅ **Stabilized 1% Lows:** No more sudden freezes when enemies push or grenades go off.
+
+*Your results will depend on your hardware, emulator and game settings. To measure your own PC, use the **FPS & Frame Time** page before and after applying the fixes.*
+
+---
+
+## 🎯 What does this mean for you?
+
+It means steadier aim, better hit registration, and a buttery-smooth experience when it matters most. 🎮💨
+
+---
+
+## 🛡 Why it's safe
+
+- ✔️ Checks Virtualization, GPU Routing & Power settings
+- ✔️ Applies backed-up fixes you can easily UNDO
+- ✔️ Includes Live Boost monitoring
+
+Every change is an ordinary Windows setting. The original value is saved first, and the details are in [What it changes, and how to undo it](#what-it-changes-and-how-to-undo-it).
+
+---
+
+## 🎮 Supported emulators
+
+| Emulator | Status |
+| --- | --- |
+| **GameLoop** (Tencent) | ✅ Detected automatically |
+| **MuMu Player** (NetEase), NEMU core v4 and Chinese builds | ✅ Detected automatically |
+| **MuMu Player**, MuMuVMM core 12 / v5.x | ✅ Detected automatically |
+| **MuMu Player 6.0** | ✅ Detected automatically |
+| **Custom emulators** | ➕ Add the process names or executables yourself in Settings. Protected and anti-cheat executables are refused. |
+
+---
+
+Render Smooth is a Windows desktop tool built around three promises:
 
 - **No DLL injection. No render hooks.**
 - **No reading or writing emulator memory or files.**
 - **Anti-cheat and protected processes are never touched.**
 
-Every system change is an ordinary Windows setting. Each one is backed up first and can be undone.
-
 > Render Smooth is an independent project. It is not affiliated with, endorsed by, or sponsored by
 > Tencent (GameLoop), NetEase (MuMu Player), or Intel (PresentMon). All product names are trademarks
 > of their owners.
-
-![Render Smooth home page with the Main theme](docs/screenshots/home-hero-1280.png)
 
 ---
 
@@ -60,13 +134,6 @@ The interface has these pages:
 | **Activity Log** | Colour-coded event stream with copy, save and clear. |
 | **Themes** | Pick one of nine home-page themes. Shows a preview of each. |
 | **Settings** | Auto-start options, extra process names, custom emulator executables, window glass, undo all fixes, and the safety reference. |
-
-### Supported emulators
-
-- **GameLoop** (Tencent): detected automatically.
-- **MuMu Player** (NetEase): the NEMU core v4 and Chinese builds, the MuMuVMM core 12 / v5.x, and MuMu 6.0.
-- **Custom emulators:** add the process names or executables yourself. Protected and anti-cheat
-  executables are refused.
 
 ### Frame-time telemetry
 
