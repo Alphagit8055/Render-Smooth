@@ -517,12 +517,25 @@ def _com_call(ptr, index, restype, argtypes, *args):
     return fn(ptr, *args)
 
 
-def _com_object(invoke):
-    """Build a COM object implementing IUnknown + Invoke(HRESULT, void*) for a completion handler.
+def _wv2_log(message):
+    """Append a timestamped line to %APPDATA%\\RenderSmooth\\webview2.log (never raises)."""
+    try:
+        core.DATA_DIR.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        with open(core.DATA_DIR / "webview2.log", "a", encoding="utf-8") as fh:
+            fh.write(f"{stamp} {message}\n")
+    except Exception:
+        pass
 
-    Returns (pointer_value, keep_alive). Keep keep_alive referenced while WebView2 may call it.
+
+def _com_object(invoke, argtypes, on_error):
+    """Build a COM object implementing IUnknown + Invoke(argtypes...) for a WebView2 handler.
+
+    `invoke(*args)` runs for each callback. Exceptions are reported through `on_error(text)`,
+    never raised into native code. Returns (pointer_value, keep_alive).
     """
     import ctypes
+    import traceback
     HRESULT = ctypes.c_long
 
     def _qi(this, riid, ppv):
@@ -530,18 +543,18 @@ def _com_object(invoke):
             ppv[0] = this
         return 0
 
-    def _invoke(this, hr, arg):
+    def _invoke(this, *args):
         try:
-            invoke(hr, arg)
-        except BaseException:  # never let a Python exception unwind into native code
-            pass
+            invoke(*args)
+        except BaseException:
+            on_error(traceback.format_exc())
         return 0
 
     protos = [
         _ftype(ctypes)(HRESULT, ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p))(_qi),
         _ftype(ctypes)(ctypes.c_ulong, ctypes.c_void_p)(lambda this: 2),
         _ftype(ctypes)(ctypes.c_ulong, ctypes.c_void_p)(lambda this: 1),
-        _ftype(ctypes)(HRESULT, ctypes.c_void_p, HRESULT, ctypes.c_void_p)(_invoke),
+        _ftype(ctypes)(HRESULT, ctypes.c_void_p, *argtypes)(_invoke),
     ]
     vtbl = (ctypes.c_void_p * 4)(*[ctypes.cast(p, ctypes.c_void_p).value for p in protos])
     obj = (ctypes.c_void_p * 1)(ctypes.addressof(vtbl))
@@ -551,6 +564,7 @@ def _com_object(invoke):
 def _host_webview2(url, user_data_dir, title, icon_path):
     """Open a native window that shows `url` in WebView2. Returns when the window is closed."""
     import ctypes
+    import traceback
     from ctypes import wintypes as wt
 
     if os.name != "nt":
@@ -619,46 +633,75 @@ def _host_webview2(url, user_data_dir, title, icon_path):
 
     state = {"env": None, "ctrl": None, "webview": None, "error": None, "hwnd": None}
     keep = []  # keeps ctypes callbacks and handler objects alive
+    _wv2_log(f"start: url={url} user_data={user_data_dir} loader={loader_path}")
 
     def fail(message):
-        state["error"] = message
+        _wv2_log(f"error: {message}")
+        if state["error"] is None:
+            state["error"] = message
         if state["hwnd"]:
             user32.DestroyWindow(state["hwnd"])
+
+    def on_callback_error(text):
+        fail("WebView2 callback failed:\n" + text)
+
+    def hr_text(hr):
+        return f"0x{hr & 0xFFFFFFFF:08X}"
 
     def resize():
         if not state["ctrl"]:
             return
         rc = RECT()
         user32.GetClientRect(state["hwnd"], ctypes.byref(rc))
+        _wv2_log(f"resize: {rc.right - rc.left}x{rc.bottom - rc.top}")
         _com_call(state["ctrl"], 6, HRESULT, [RECT], rc)  # ICoreWebView2Controller::put_Bounds
 
+    def on_navigation_completed(sender, args):
+        ok, status = ctypes.c_int(0), ctypes.c_int(0)
+        _com_call(args, 3, HRESULT, [ctypes.POINTER(ctypes.c_int)], ctypes.byref(ok))
+        _com_call(args, 4, HRESULT, [ctypes.POINTER(ctypes.c_int)], ctypes.byref(status))
+        _wv2_log(f"navigation completed: success={ok.value} web_error_status={status.value}")
+
+    nav_handler, nav_keep = _com_object(on_navigation_completed, [ctypes.c_void_p, ctypes.c_void_p],
+                                        on_callback_error)
+    keep.append(nav_keep)
+
     def on_controller(hr, ctrl):
+        _wv2_log(f"controller callback: hr={hr_text(hr)} ctrl={ctrl}")
         if hr < 0 or not ctrl:
-            return fail(f"WebView2 could not create its window (HRESULT 0x{hr & 0xFFFFFFFF:08X}).")
+            return fail(f"WebView2 could not create its window (HRESULT {hr_text(hr)}).")
         state["ctrl"] = ctrl
         out = ctypes.c_void_p()
         _com_call(ctrl, 25, HRESULT, [ctypes.POINTER(ctypes.c_void_p)], ctypes.byref(out))
         state["webview"] = out.value
+        _wv2_log(f"webview: {out.value}")
         _com_call(ctrl, 4, HRESULT, [ctypes.c_int], 1)  # put_IsVisible
         resize()
-        _com_call(out.value, 5, HRESULT, [ctypes.c_wchar_p], url)  # ICoreWebView2::Navigate
+        token = ctypes.c_longlong(0)
+        hr_nav = _com_call(out.value, 15, HRESULT, [ctypes.c_void_p, ctypes.POINTER(ctypes.c_longlong)],
+                           nav_handler, ctypes.byref(token))  # add_NavigationCompleted
+        _wv2_log(f"add_NavigationCompleted: hr={hr_text(hr_nav)}")
+        hr_go = _com_call(out.value, 5, HRESULT, [ctypes.c_wchar_p], url)  # ICoreWebView2::Navigate
+        _wv2_log(f"Navigate: hr={hr_text(hr_go)}")
 
-    ctrl_handler, ctrl_keep = _com_object(on_controller)
+    ctrl_handler, ctrl_keep = _com_object(on_controller, [HRESULT, ctypes.c_void_p], on_callback_error)
     keep.append(ctrl_keep)
 
     def on_environment(hr, env):
+        _wv2_log(f"environment callback: hr={hr_text(hr)} env={env}")
         if hr < 0 or not env:
             return fail(
-                "WebView2 Runtime was not found or could not start (HRESULT "
-                f"0x{hr & 0xFFFFFFFF:08X}). Install the Microsoft Edge WebView2 Runtime from "
+                "The WebView2 Runtime was not found or could not start (HRESULT "
+                f"{hr_text(hr)}). Install the Microsoft Edge WebView2 Runtime from "
                 "https://developer.microsoft.com/microsoft-edge/webview2/ and try again.")
         state["env"] = env
         # ICoreWebView2Environment::CreateCoreWebView2Controller(parent, handler)
         hr2 = _com_call(env, 3, HRESULT, [wt.HWND, ctypes.c_void_p], state["hwnd"], ctrl_handler)
+        _wv2_log(f"CreateCoreWebView2Controller: hr={hr_text(hr2)}")
         if hr2 < 0:
-            fail(f"WebView2 could not attach to the window (HRESULT 0x{hr2 & 0xFFFFFFFF:08X}).")
+            fail(f"WebView2 could not attach to the window (HRESULT {hr_text(hr2)}).")
 
-    env_handler, env_keep = _com_object(on_environment)
+    env_handler, env_keep = _com_object(on_environment, [HRESULT, ctypes.c_void_p], on_callback_error)
     keep.append(env_keep)
 
     @WNDPROC
@@ -704,8 +747,9 @@ def _host_webview2(url, user_data_dir, title, icon_path):
 
     Path(user_data_dir).mkdir(parents=True, exist_ok=True)
     hr = loader.CreateCoreWebView2EnvironmentWithOptions(None, str(user_data_dir), None, env_handler)
+    _wv2_log(f"CreateCoreWebView2EnvironmentWithOptions: hr={hr_text(hr)}")
     if hr < 0:
-        fail(f"WebView2 Runtime was not found (HRESULT 0x{hr & 0xFFFFFFFF:08X}). Install the Microsoft "
+        fail(f"The WebView2 Runtime was not found (HRESULT {hr_text(hr)}). Install the Microsoft "
              "Edge WebView2 Runtime from https://developer.microsoft.com/microsoft-edge/webview2/.")
 
     msg = MSG()
@@ -719,6 +763,7 @@ def _host_webview2(url, user_data_dir, title, icon_path):
         user32.DispatchMessageW(ctypes.byref(msg))
 
     # Teardown: close the controller, then release COM references.
+    _wv2_log("window closed; tearing down")
     if state["ctrl"]:
         try:
             _com_call(state["ctrl"], 24, HRESULT, [])  # Close
