@@ -21,11 +21,31 @@
   let themeSaveTimer = null;
 
   /* ------------------------------------------------------------ api plumbing */
-  function ready() {
-    return new Promise((resolve) => {
-      if (window.pywebview && window.pywebview.api) return resolve(window.pywebview.api);
-      window.addEventListener("pywebviewready", () => resolve(window.pywebview.api));
+  const RPC_METHODS = ["bootstrap", "poll", "run_diagnosis", "sync_fix_status", "apply_fixes", "undo_all_fixes",
+    "confirm_hyperv", "add_exe", "remove_exe", "save_settings", "set_theme", "set_boost",
+    "set_monitor", "scan_procs", "export_text", "open_telegram", "clear_cache_note"];
+
+  // Calls the Python backend over the loopback JSON bridge (POST /rpc/<method>).
+  function rpcShim() {
+    const shim = {};
+    RPC_METHODS.forEach((name) => {
+      shim[name] = async (...args) => {
+        const r = await fetch("/rpc/" + name, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ args }),
+        });
+        const j = await r.json();
+        if (!j.ok) throw new Error(j.error || "backend error");
+        return j.result;
+      };
     });
+    return shim;
+  }
+
+  function ready() {
+    if (window.pywebview && window.pywebview.api) return Promise.resolve(window.pywebview.api);
+    return Promise.resolve(rpcShim());
   }
 
   function toast(msg, ms) {

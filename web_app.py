@@ -1,9 +1,9 @@
-"""Render Smooth 3.1 — pywebview front end.
+"""Render Smooth 3.1 — Edge app-window front end.
 
-The UI is plain HTML/CSS/JS in web/ (Render Smooth 3.0 design tokens, Stitch layout).
-All system work goes through rs_core (the same backend the Tk build used), exposed here
-as the js_api object. A small loopback HTTP server serves web/ and assets/ so <video>
-playback and seeking work the same in dev and inside the frozen exe.
+The UI is plain HTML/CSS/JS in web/ (Render Smooth 3.0 design tokens, Stitch layout), shown in
+an Edge app window (Edge ships with Windows 10/11). System work goes through rs_core; the page
+calls it through a loopback HTTP JSON bridge (POST /rpc/<method>, allowlisted in RPC_METHODS).
+A loopback server serves web/ and assets/ so <video> playback works the same in dev and in the exe.
 
 Safety rules are unchanged: no DLL injection, no render hooks, no emulator memory/file
 access, protected/anti-cheat processes are never touched, every registry/system change is
@@ -25,10 +25,6 @@ from pathlib import Path
 
 import rs_core as core
 
-try:
-    import webview  # pywebview
-except Exception:  # pragma: no cover - allows headless tests
-    webview = None
 
 
 def _resource_root() -> Path:
@@ -89,7 +85,7 @@ def start_media_server():
 
 # ---------------------------------------------------------------- JS API
 class Api:
-    """Methods are callable from JS as window.pywebview.api.<name>(...)."""
+    """Methods the page calls through the RPC bridge (see RPC_METHODS)."""
 
     def __init__(self):
         self.q: "queue.Queue[tuple]" = queue.Queue()
@@ -289,12 +285,10 @@ class Api:
 
     # ---- exes
     def add_exe(self):
-        if not self.window:
-            return {"ok": False}
-        picked = self.window.create_file_dialog(webview.FileDialog.OPEN, file_types=("Executables (*.exe)",)) if webview else None
+        picked = _ask_open_exe()
         if not picked:
             return {"ok": False}
-        p = os.path.normpath(picked[0])
+        p = os.path.normpath(picked)
         name = Path(p).name
         if core.is_protected(name):
             return {"ok": False, "error": "Protected / anti-cheat executables cannot be added."}
@@ -399,12 +393,10 @@ class Api:
 
     # ---- exports
     def export_text(self, suggested, text):
-        if not self.window or not webview:
-            return {"ok": False}
-        path = self.window.create_file_dialog(webview.FileDialog.SAVE, save_filename=suggested)
+        path = _ask_save_path(suggested)
         if not path:
             return {"ok": False}
-        Path(path if isinstance(path, str) else path[0]).write_text(text, encoding="utf-8")
+        Path(path).write_text(text, encoding="utf-8")
         return {"ok": True, "path": str(path)}
 
     def open_telegram(self):
@@ -418,16 +410,125 @@ class Api:
         return True
 
 
-def _start_ui(api: Api):
-    server, base = start_media_server()
-    url = f"{base}/index.html"
-    window = webview.create_window(
-        f"{core.APP} {core.VERSION}", url,
-        js_api=api, width=1280, height=860, min_size=(1040, 720),
-    )
-    api.window = window
-    icon = core.asset("logo.ico")
-    webview.start(gui=None, debug=False, icon=str(icon) if icon.is_file() else None)
+def _ask_open_exe():
+    """Native Windows open-file dialog (tkinter is bundled with the app)."""
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+        root = tk.Tk()
+        root.withdraw()
+        root.attributes("-topmost", True)
+        try:
+            return filedialog.askopenfilename(title="Select an emulator executable",
+                                              filetypes=[("Executables", "*.exe")]) or ""
+        finally:
+            root.destroy()
+    except Exception:
+        return ""
+
+
+def _ask_save_path(suggested):
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+        root = tk.Tk()
+        root.withdraw()
+        root.attributes("-topmost", True)
+        try:
+            return filedialog.asksaveasfilename(initialfile=suggested, defaultextension=Path(suggested).suffix,
+                                                filetypes=[("Text / CSV", "*.txt *.csv"), ("All files", "*.*")]) or ""
+        finally:
+            root.destroy()
+    except Exception:
+        return ""
+
+
+# Only these methods may be called from the page.
+RPC_METHODS = {
+    "bootstrap", "poll", "run_diagnosis", "sync_fix_status", "apply_fixes", "undo_all_fixes",
+    "confirm_hyperv", "add_exe", "remove_exe", "save_settings", "set_theme", "set_boost",
+    "set_monitor", "scan_procs", "export_text", "open_telegram", "clear_cache_note",
+}
+
+
+def _make_rpc_handler(api: "Api"):
+    import json as _json
+    from http.server import BaseHTTPRequestHandler
+
+    class RpcHandler(_Handler):
+        def do_POST(self):
+            # Always read the body first so keep-alive connections stay in sync.
+            length = int(self.headers.get("Content-Length", "0") or 0)
+            raw = self.rfile.read(min(length, 1_000_000)) if length > 0 else b""
+            name = self.path[len("/rpc/"):].split("?")[0] if self.path.startswith("/rpc/") else ""
+            if name not in RPC_METHODS:
+                self.send_error(404)
+                return
+            try:
+                args = _json.loads(raw.decode("utf-8") or "{}").get("args", [])
+                result = getattr(api, name)(*args)
+                payload = _json.dumps({"ok": True, "result": result}, default=str).encode("utf-8")
+                code = 200
+            except Exception as e:  # keep the UI alive; report the error to the page
+                payload = _json.dumps({"ok": False, "error": str(e)}).encode("utf-8")
+                code = 500
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(payload)
+
+    return RpcHandler
+
+
+def _start_server(api: "Api"):
+    handler = _make_rpc_handler(api)
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, f"http://127.0.0.1:{srv.server_address[1]}"
+
+
+def _find_browser():
+    """Microsoft Edge ships with Windows 10/11; Chrome is used as a fallback."""
+    roots = [os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"),
+             os.environ.get("ProgramFiles", r"C:\Program Files"),
+             os.environ.get("LOCALAPPDATA", "")]
+    cands = [
+        Path(roots[0]) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
+        Path(roots[1]) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
+        Path(roots[1]) / "Google" / "Chrome" / "Application" / "chrome.exe",
+        Path(roots[0]) / "Google" / "Chrome" / "Application" / "chrome.exe",
+        Path(roots[2]) / "Google" / "Chrome" / "Application" / "chrome.exe",
+    ]
+    for c in cands:
+        if str(c) and c.is_file():
+            return c
+    return None
+
+
+def _run_app(api: "Api"):
+    import subprocess
+    srv, base = _start_server(api)
+    browser = _find_browser()
+    if browser is None:
+        raise RuntimeError("Microsoft Edge (or Chrome) was not found. Edge ships with Windows 10/11.")
+    profile = core.DATA_DIR / "webui"
+    profile.mkdir(parents=True, exist_ok=True)
+    proc = subprocess.Popen([
+        str(browser), f"--app={base}/index.html", f"--user-data-dir={profile}",
+        "--window-size=1280,860", "--window-position=80,60",
+        "--no-first-run", "--no-default-browser-check", "--disable-features=Translate",
+    ])
+    try:
+        proc.wait()
+    finally:
+        # Closing the window stops every background job cleanly.
+        if api.booster:
+            api.booster.stop_ev.set()
+        if api.pm_monitor:
+            api.pm_monitor.stop()
+        srv.shutdown()
 
 
 def main():
@@ -436,9 +537,7 @@ def main():
         core._set_windows_app_identity()
         if core.psutil is None:
             raise RuntimeError("The 'psutil' package is missing.")
-        if webview is None:
-            raise RuntimeError("The 'pywebview' package is missing.")
-        _start_ui(Api())
+        _run_app(Api())
     except SystemExit:
         raise
     except BaseException:
