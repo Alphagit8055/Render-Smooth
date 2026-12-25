@@ -577,6 +577,27 @@ def _com_object(invoke, argtypes, on_error):
     return ctypes.addressof(obj), (protos, vtbl, obj)
 
 
+def _dark_title_bar(hwnd):
+    """Dark title bar via the Desktop Window Manager. Older Windows ignores unknown attributes."""
+    import ctypes
+    from ctypes import wintypes as wt
+    try:
+        dwm = ctypes.WinDLL("dwmapi")
+    except OSError:
+        return
+    dwm.DwmSetWindowAttribute.argtypes = [wt.HWND, wt.DWORD, ctypes.c_void_p, wt.DWORD]
+    dwm.DwmSetWindowAttribute.restype = ctypes.c_long
+
+    def set_attr(attr, value):
+        v = ctypes.c_int(value)
+        return dwm.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(v), ctypes.sizeof(v))
+
+    set_attr(20, 1)           # DWMWA_USE_IMMERSIVE_DARK_MODE
+    set_attr(35, 0x0D0B12)    # DWMWA_CAPTION_COLOR (Windows 11), COLORREF 0x00BBGGRR: same as the page background
+    set_attr(36, 0xFFFFFF)    # DWMWA_TEXT_COLOR (Windows 11): white title text
+    _wv2_log("title bar: dark mode and caption colour requested")
+
+
 def _host_webview2(url, user_data_dir, title, icon_path):
     """Open a native window that shows `url` in WebView2. Returns when the window is closed."""
     import ctypes
@@ -816,6 +837,7 @@ def _host_webview2(url, user_data_dir, title, icon_path):
         if small:
             user32.SendMessageW(hwnd, _WV2_WM_SETICON, 0, small)
     user32.ShowWindow(hwnd, 5)  # SW_SHOW
+    _dark_title_bar(hwnd)
 
     Path(user_data_dir).mkdir(parents=True, exist_ok=True)
     hr = loader.CreateCoreWebView2EnvironmentWithOptions(None, str(user_data_dir), None, env_handler)
