@@ -1,0 +1,488 @@
+{
+  "skills": {
+    "agent-browser": {
+      "commit": "6b86f23e8e453a7a4cc1a773824f32f628812881",
+      "computedHash": "a0dfac7503f69bcf529b2660fc79964064c4f179eb65695904ddc45fc0d99d20",
+      "skillPath": "skills/agent-browser/SKILL.md",
+      "source": "vercel-labs/agent-browser",
+      "sourceType": "github"
+    },
+    "agentic": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "e6bc297980bf47b5eacdf86bfef59648fb3b4a50b01363a85457c15793ee1318",
+      "skillPath": "skills/agentic/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "ant": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "189e039a039e5413aab02033476c88f0a41d1ead1bae9e56f469a946fa403406",
+      "skillPath": "skills/ant/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "artistic": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "a36345888c0c36592c575dbbf81c5d42e781a8e590bc2d0911f34eb7cd8f1fc1",
+      "skillPath": "skills/artistic/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "basic": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "d1d4294623fb2fe4420ce7df983d05475ae8d4d781614aa42cec5ab868843224",
+      "skillPath": "skills/basic/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "bento": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "77da884e51a98192bcd779895d8a8ab5e3b9ca8d2bc3932e70fd9f5a1db4ff76",
+      "skillPath": "skills/bento/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "bold": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "c66d6868835dc11bbf2639622a459f37c2cbb30b826b3e634bf209a8fb896ccb",
+      "skillPath": "skills/bold/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "brutalism": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "0d642d0e9901d3e829704a9290410538e4eb468093c61a7a83b93dc8bd846410",
+      "skillPath": "skills/brutalism/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "cafe": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "4a4834b38082c804678326cfa4fc556b8b0e55c0fe8dd039f937d8a2b5b05708",
+      "skillPath": "skills/cafe/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "claude": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "563b40a8891e571d5e3e49860f6014d93b688d07632097a322c4ab7c7316600a",
+      "skillPath": "skills/claude/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "claymorphism": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "a2ec0b32d28a07d98643a4d43853b3e1f7240f0a43ac825b51ed401afbb3f437",
+      "skillPath": "skills/claymorphism/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "clean": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "6c2ea556ed46bc2aa89edf2e0e50a8746587f6b80f7593a5ac58008400505016",
+      "skillPath": "skills/clean/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "codex": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "3792fa15a8059eada1e82a05ffc2cac5ea79cd73a80b2b56b3d93f13a6642d44",
+      "skillPath": "skills/codex/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "colorful": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "50157a830c9d6131072b6e381f65dba59fdaa6107b7f4550cec9c9fc26275020",
+      "skillPath": "skills/colorful/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "contemporary": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "ef367854a847ce66eb6a1f7df3c3f6932c87b544920f570aa906885d7c064e75",
+      "skillPath": "skills/contemporary/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "corporate": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "6c5e121b0b45e51c6b989df1ddddedf7e20c86dc6ef9cd693d75f310b411b002",
+      "skillPath": "skills/corporate/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "cosmic": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "c17419ed833f3872641529093db98b3ebccc8cf31c40c47e9ea459431d5f9c38",
+      "skillPath": "skills/cosmic/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "creative": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "268eabb99a83a9429c7cc7e2fb5885abc720d9687205a66846e7326a4ddfdfab",
+      "skillPath": "skills/creative/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "dithered": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "92df078d2585d790ed292ee355a0066c26b450cd6c1be9ee889bec8bdb4d1f98",
+      "skillPath": "skills/dithered/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "doodle": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "2da1d8dfe7a58e7055b765d93c35ee00149e7cbc6a59cc4ab267a800567db894",
+      "skillPath": "skills/doodle/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "dramatic": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "a596e4a6aebef153c3e9805d4cc44405b39685c84d73b3b99192353546004e76",
+      "skillPath": "skills/dramatic/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "editorial": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "a8c019148a468b4597abab814e95ad0e9f650b9171cebe88e1d971c6f41ae07e",
+      "skillPath": "skills/editorial/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "enterprise": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "e2e65a245a3c664e0363838bf98bbffa77a06ee0668ea0faeec3a4c2eb203300",
+      "skillPath": "skills/enterprise/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "expressive": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "d4b43c1a79d38e232db1611e25b6755ff08dbd630b1bdcaa59bedbca54a9693d",
+      "skillPath": "skills/expressive/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "fantasy": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "2b4b444625534c1ae79642f2425a26e6ac584f59d27d102a9669c05adb2e435b",
+      "skillPath": "skills/fantasy/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "fiction": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "3c8ab41e89c548d41b2c98314e5ea7134bd886df18116e9e92890f342f1221e3",
+      "skillPath": "skills/fiction/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "find-skills": {
+      "commit": "48b26c69ffee94fe2208b77230204f5200d76a80",
+      "computedHash": "7bc223e2aafbdbf6e50ea243ba6ef67fe432bb069ab439fea0390795dac0bf7f",
+      "skillPath": "skills/find-skills/SKILL.md",
+      "source": "vercel-labs/skills",
+      "sourceType": "github"
+    },
+    "flat": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "06fe4ce58cfca7241f6e7f7125872c5c9f72117ae2627a10a83be541dbb72a89",
+      "skillPath": "skills/flat/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "friendly": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "a9891c170cd7b9260ede0919e9036ff45928c21ee72399fbe857d638d92612be",
+      "skillPath": "skills/friendly/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "futuristic": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "ddd2c8703b629f1af180279be1953af2664e98bedc6d87ca13bcb0089a693fb4",
+      "skillPath": "skills/futuristic/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "geometric": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "4ad98ab1ec6dbbcd2f027cfd5ea07a503eda8e58938fd13d9ee3ce65b1f4ff51",
+      "skillPath": "skills/geometric/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "glassmorphism": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "faa5a8716e4b6f7ce2257502a3d8fede3c07c3419330445cc4425604a1b77da2",
+      "skillPath": "skills/glassmorphism/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "gradient": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "c857f9326ed443757fc5df736bb0b1bfd0fee4c15b909d9e891dec72e3798c7d",
+      "skillPath": "skills/gradient/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "immersive": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "156c2e6e5f72fe6b7b79cce53e1fbae40b9a83cbfd661def2469b61d386c4075",
+      "skillPath": "skills/immersive/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "impeccable": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "57e0f14e33e30f71f7925393378ea4d4f0a0301ff91c2e0578bb2474d1384e9e",
+      "skillPath": "skills/impeccable/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "levels": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "775896a2eb3eb71e7141d487b007eab23dda3d1d2bb7e643fe15e70ec787f3b0",
+      "skillPath": "skills/levels/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "lingo": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "e00c21117a45412a813b062190808c75ac3169de9ea39c76f3bab0b8085f978d",
+      "skillPath": "skills/lingo/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "material": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "19012a328791b573c61280b7ab5900c5309376d20b96c134adb58a7b4466bcf5",
+      "skillPath": "skills/material/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "matrix": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "4e32c17e8de922e720822892e7969e6a30703326e5fdf2f6f2448ac7c191f4e6",
+      "skillPath": "skills/matrix/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "minimal": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "5a28eb85c981007fb61b0b2be5b5fe329bd435e7262ee3db541e41cc3a63f15a",
+      "skillPath": "skills/minimal/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "modern": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "228cd5ce752a24ddd480a59d5c2b5536b5c04b167cc7627c3a89943bd3ef560c",
+      "skillPath": "skills/modern/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "mono": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "0c86d796ae6f2c11747215b3821a4750b77bc571464aabfc4b342b0da5fb233b",
+      "skillPath": "skills/mono/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "neobrutalism": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "c7d5049890f941f0f84897b2fbd3562f6f865c51dd97be00bbc3d2405b8f6ff8",
+      "skillPath": "skills/neobrutalism/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "neon": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "71974cddacbd319673ceac014b37cdef97f4177c615fb6a0c5375c596d57f388",
+      "skillPath": "skills/neon/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "neumorphism": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "d7b61b3fa1316cd719c2b6fc1534df82ab81b7ec1175ac8e90967c1f2214a7b5",
+      "skillPath": "skills/neumorphism/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "pacman": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "48c97a80081d5fcbcc10049d1d151376f6283aa5af6fc890542333fcdd13a089",
+      "skillPath": "skills/pacman/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "paper": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "2e58d809f7382570e246cb067cd58047f1ef74c9bf828fd26b0aaec56cf9292a",
+      "skillPath": "skills/paper/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "perspective": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "f5515eb4fc2cdc1b89541fdd4064202638e0f156b186aa32460a743e7342e4e7",
+      "skillPath": "skills/perspective/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "power": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "8326eb558fec12ca62b1a80f3acd98f061ae195d7e31a2e44d8b4fb70d030141",
+      "skillPath": "skills/power/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "premium": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "2cf0dd3c4fe971403393d835cf3fb96e4fc346370232b7d395c277b86c5c691d",
+      "skillPath": "skills/premium/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "professional": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "f16dbe676074f07dc7b66b1ff0e5920e8943c309d114fe497fbd196045900330",
+      "skillPath": "skills/professional/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "pulse": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "cd461768d066be838c113e517558b7c9d2564cfddd5abc5110ad414cf2e37768",
+      "skillPath": "skills/pulse/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "refined": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "be6f4a481e5399ef0db0a88f1e87f17586f1e661a788f87fc54c475842fed84a",
+      "skillPath": "skills/refined/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "retro": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "a5405dfa056ab7b430c09e8e214388a27bcf82d56f1557bd327ff72c97f7968d",
+      "skillPath": "skills/retro/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "riso": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "b6ebe8be943174c9ea6694c67e3a1d9b90db1592d7fd5ed616c4783f09a14cdc",
+      "skillPath": "skills/riso/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "roku": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "4d76753839eb96bed3b1dcfe29bd744f056ccb3b42af90321fbab259613707d3",
+      "skillPath": "skills/roku/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "sega": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "522c8b31f46d17dcc86eb77ed2a002715358ffd6b7587b405cdca21834b44d7d",
+      "skillPath": "skills/sega/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "shadcn": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "f2d5489bdfd3ed1efaa5fb80b81fd26ad1696d93a371e43d7fd266af9fce9fc1",
+      "skillPath": "skills/shadcn/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "sketch": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "8defc465dd0c6a413ef974f9083c67ff8fb3f96e2536982f1eb104adeb43487f",
+      "skillPath": "skills/sketch/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "skeumorphism": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "d3cfabb59f72b0cc771a7c8540369dc7ace403a6d10272d0f36e51f8909b3cbf",
+      "skillPath": "skills/skeumorphism/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "sleek": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "0a3ff10626b467e1ece47a5599db42d654c3b17e76536398abac14237fa3901c",
+      "skillPath": "skills/sleek/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "spacious": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "fa118c341abe5563befcda0c9140eae8c07cb14606a01d8133d9bd016d1f7c7c",
+      "skillPath": "skills/spacious/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "square": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "3fcaa91dcc2ccb359aa6e1e28efb0e673d21b802ddbd4a60c47d820fdb907c5d",
+      "skillPath": "skills/square/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "stitch": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "812b488a745f026e9c5298d3e606521c7bc87fb2797f58398c97f0dcac4e0cf7",
+      "skillPath": "skills/stitch/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "storytelling": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "99f2ae0482e56a105beca1475273d97490066d684cded26a4a0de0a4585435e6",
+      "skillPath": "skills/storytelling/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "terracotta": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "aafc078771e2f38103d163381e1871871fdf8da679da08c508e4f6a1c1d7c423",
+      "skillPath": "skills/terracotta/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "tetris": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "b95d1c8c7bfda09e5667089f7006d2e311182174f95c051ec28c33551e976b17",
+      "skillPath": "skills/tetris/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "vibrant": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "fcb87f336ac18221ded681b3e3ab834b4fcefce6748366e099f38a9baa81463d",
+      "skillPath": "skills/vibrant/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    },
+    "vintage": {
+      "commit": "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8",
+      "computedHash": "e9c29a6cfb51a2400f7f9d9295085755edc0bd940e1ba848924886a21e9b3bd0",
+      "skillPath": "skills/vintage/SKILL.md",
+      "source": "bergside/awesome-design-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

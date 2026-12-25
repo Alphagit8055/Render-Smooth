@@ -1,0 +1,97 @@
+﻿GAMELOOP RENDER SMOOTHER — LAUNCH CAMPAIGN
+Target audience: BGMI and PUBG players who play through the GameLoop emulator.
+
+POSITIONING
+A Windows setup and monitoring tool for GameLoop players. It helps surface configuration issues, offers backed-up changes that can be undone, and provides a Live Boost mode while playing.
+
+CAMPAIGN LINE
+Check the setup around your match.
+Diagnose. Apply reversible tweaks. Monitor while you play.
+
+CORE MESSAGE
+GameLoop performance depends on more than in-game settings. GameLoop Render Smoother checks Windows virtualization, Memory Integrity, GPU drivers and routing, power settings, GameLoop GPU assignment, and fullscreen optimizations. It also offers backed-up fixes and a live view of CPU activity and system stalls.
+
+In the creator's own GameLoop test, frame pacing felt more stable, latency was lower, and stuttering was reduced. Present these as results observed on one setup, not a guarantee or quantified benchmark for every PC.
+
+LAUNCH ANNOUNCEMENT
+I built GameLoop Render Smoother for players who use GameLoop to play BGMI or PUBG on Windows.
+
+It checks the Windows settings that can affect an emulator setup, including virtualization, graphics routing, power settings, and fullscreen optimizations. If you choose to make a change, the Fixes tab backs it up so you can undo it. Live Boost lets you monitor CPU use and system stalls while adjusting the emulator engine’s priority; it can also temporarily lower demanding background apps and restore them when you stop.
+
+After testing it on my own GameLoop setup, I noticed steadier frame pacing, lower latency, and less stuttering. Results depend on hardware, Windows settings, drivers, and game/emulator versions, so your experience may differ.
+
+The hypervisor option changes Windows boot settings, requires a restart, and can affect WSL2, Docker Desktop, and Windows Sandbox until restored.
+
+Download: [ADD DOWNLOAD LINK]
+
+SHORT SOCIAL POSTS
+
+POST 1 — LAUNCH
+BGMI or PUBG on GameLoop? I built a Windows tool to check the setup around your match: virtualization, GPU routing, power settings, fullscreen optimizations, and more.
+
+Review findings, apply backed-up fixes you can undo, and monitor CPU use and system stalls with Live Boost.
+
+On my setup, I saw steadier frames, lower latency, and less stuttering. Results vary, so check your own setup.
+[ADD DOWNLOAD LINK]
+
+POST 2 — DIAGNOSIS
+Before changing random settings, check what Windows is doing.
+
+GameLoop Render Smoother scans common emulator setup issues, including virtualization, Memory Integrity, GPU selection, drivers, power plan, and fullscreen optimizations.
+
+Made for BGMI and PUBG players on GameLoop.
+[ADD DOWNLOAD LINK]
+
+POST 3 — REVERSIBLE FIXES
+Want to adjust Windows settings for GameLoop but keep a way back?
+
+The Fixes tab backs up each supported setting so you can undo it. Review what a fix changes before applying it—especially the hypervisor option, which needs a restart and can affect WSL2, Docker Desktop, and Sandbox.
+[ADD DOWNLOAD LINK]
+
+POST 4 — LIVE BOOST
+A live view for your GameLoop session.
+
+Live Boost shows CPU use and system stalls, raises the emulator engine’s priority, and can temporarily lower demanding background apps while you play. Background app priorities are restored when you stop.
+
+For BGMI and PUBG players using GameLoop.
+[ADD DOWNLOAD LINK]
+
+SHORT VIDEO / REEL SCRIPT — 20 SECONDS
+0–3 sec: “GameLoop acting up before a BGMI or PUBG match?”
+3–7 sec: Show the actual Diagnose screen. “Check virtualization, GPU routing, power settings, and fullscreen optimizations.”
+7–12 sec: Show the actual Fixes screen. “Apply supported fixes with backups, then undo them if needed.”
+12–17 sec: Show the actual Live Boost screen. “Watch CPU activity and system stalls during a session.”
+17–20 sec: “GameLoop Render Smoother. Check your setup before the next drop.”
+End card: app logo, “Download: [ADD LINK]”
+Small caption: "Creator-reported results on one setup: steadier frame pacing, lower latency, and less stuttering. Results vary."
+
+CAROUSEL OUTLINE — 5 PANELS
+1. “BGMI or PUBG on GameLoop? Check the Windows setup around your match.”
+2. “Diagnose: virtualization, Memory Integrity, GPU routing, power settings, and fullscreen optimizations.”
+3. “Fixes: supported changes are backed up and can be undone.”
+4. “Live Boost: monitor CPU use and system stalls while you play.”
+5. “GameLoop Render Smoother — [ADD DOWNLOAD LINK]”
+Footer: “No guaranteed FPS gains. Review system changes before applying them.”
+
+IMAGE-GENERATION PROMPTS
+
+1. LAUNCH HERO — 16:9
+Create a polished 16:9 launch visual for GameLoop Render Smoother, a Windows utility for people who play BGMI or PUBG through GameLoop. Use the supplied app logo and actual app screenshot as faithful references; do not invent or redraw the interface. Show a modern PC gaming setup with a generic mobile battle-royale scene on the monitor, with the real utility visible as a clear foreground window. Dark charcoal and plum palette with restrained lavender highlights. Leave clean space for a headline: “Check the setup around your match.” No FPS counters, benchmark results, “zero lag” claims, official game logos, or recognizable copyrighted characters.
+
+2. FEATURE CAROUSEL COVER — 1:1
+Create a square social campaign cover for GameLoop Render Smoother aimed at BGMI and PUBG players on GameLoop. Use the supplied app logo and actual screenshot. Show a tidy PC gaming desk and a diagnostic dashboard motif. Leave room for the headline “GameLoop acting up?” and a subtitle to be added later. Dark charcoal, plum, subtle lavender. No fabricated statistics, performance results, official game marks, or altered app UI.
+
+3. REVERSIBLE-FIXES VISUAL — 4:5
+Create a 4:5 campaign graphic showing a Windows settings card beside a clear backup-and-undo symbol, using the supplied GameLoop Render Smoother screenshot as the accurate UI reference. Communicate careful, reversible configuration changes for GameLoop players. Leave empty space for the text “Make a change. Keep a way back.” Do not depict registry editing, fake warning dialogs, or a guaranteed FPS increase. Dark plum and charcoal with soft lavender accents.
+
+4. LIVE BOOST REEL COVER — 9:16
+Create a vertical 9:16 social cover for GameLoop Render Smoother Live Boost. Show a real PC gaming desk and use the supplied app screenshot accurately, with a subtle abstract CPU-monitoring motif. Leave room for “Monitor your GameLoop session” and “BGMI / PUBG on GameLoop” to be added as clean overlay text. No fake CPU percentages, FPS counters, official game logos, or claims of guaranteed smoother gameplay.
+
+5. DIAGNOSIS SCREEN PROMPT — 16:9
+Create a clean software product hero image using the supplied GameLoop Render Smoother screenshot and logo. Keep the app UI unchanged and legible. Place it on a PC monitor in a realistic gaming setup that suggests BGMI/PUBG players without using copyrighted game art. Leave space for three short labels to be added later: “Diagnose,” “Back up & undo,” and “Monitor.” Do not add performance numbers or make claims beyond the described app features.
+
+PUBLISHING NOTES
+- Replace each [ADD DOWNLOAD LINK] placeholder before posting.
+- Use actual app screenshots; do not generate fake app screens or benchmark results.
+- Describe the smoother frame pacing, lower latency, and reduced stuttering as results you observed on your setup; don't imply every player will get the same outcome.
+- Avoid implying the app is official, endorsed, or affiliated with BGMI, PUBG, GameLoop, KRAFTON, Level Infinite, or Tencent.
