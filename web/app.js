@@ -93,6 +93,10 @@
     $("#tg").addEventListener("click", () => api.open_telegram());
     $("#st-pm").textContent = S.presentmon.ready ? (S.presentmon.bundled ? "Bundled Intel PresentMon · ready" : "Custom path · ready") : "NOT FOUND";
     renderThemes();
+    applyGlass(S.glass_on, S.glass_px);
+    $("#st-glass").checked = !!S.glass_on;
+    $("#st-glass-px").value = S.glass_px;
+    $("#st-glass-val").textContent = S.glass_px + "px";
     applyTheme(S.theme_id, S.theme_dim, true);
     renderSettings();
     renderFixes();
@@ -167,6 +171,25 @@
     S.theme_id = c.dataset.theme;
     applyTheme(S.theme_id, S.theme_dim);
     await api.set_theme(S.theme_id, S.theme_dim);
+  });
+
+  /* ------------------------------------------------------------ UI glass blur */
+  let glassSaveTimer = null;
+  function applyGlass(on, px) {
+    document.documentElement.classList.toggle("glass-off", !on);
+    document.documentElement.style.setProperty("--glass-blur", Math.max(0, Math.min(30, Number(px) || 0)) + "px");
+  }
+  $("#st-glass").addEventListener("change", async (e) => {
+    S.glass_on = e.target.checked;
+    applyGlass(S.glass_on, S.glass_px);
+    await api.set_glass(S.glass_on, S.glass_px);
+  });
+  $("#st-glass-px").addEventListener("input", (e) => {
+    S.glass_px = Number(e.target.value);
+    $("#st-glass-val").textContent = S.glass_px + "px";
+    applyGlass(S.glass_on, S.glass_px);
+    clearTimeout(glassSaveTimer);
+    glassSaveTimer = setTimeout(() => api.set_glass(S.glass_on, S.glass_px), 250);
   });
 
   $("#dim").addEventListener("input", (e) => {
