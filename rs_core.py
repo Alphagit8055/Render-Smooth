@@ -79,7 +79,7 @@ else:
     HKCU, HKLM = None, None
 
 APP = "Render Smooth"
-VERSION = "3.0"
+VERSION = "3.1.7"
 DEV = "Alpha N"
 HANDLE_TAG = "@Alpha0NemesiSS"
 TELEGRAM_URL = "https://t.me/Alpha0NemesiSS"

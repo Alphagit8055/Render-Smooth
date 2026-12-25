@@ -221,6 +221,22 @@ th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--out
 th { color: var(--on-surface-variant); font-weight: 600; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; }
 td.r, th.r { text-align: right; }
 
+/* ------------------------------------------------ final update badge */
+.final-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 8px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  border-radius: 999px;
+  color: #0d0b12;
+  background: linear-gradient(135deg, #d4a5ff, #ff7a59);
+  box-shadow: 0 0 12px rgba(212,165,255,.45);
+  vertical-align: middle;
+}
+
 /* ------------------------------------------------ fixes */
 .fix-row { display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: center; padding: 16px 18px;
   border-bottom: 1px solid var(--outline-variant); }
