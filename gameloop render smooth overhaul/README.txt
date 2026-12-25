@@ -1,37 +1,60 @@
-Render Smooth v3.0
+Render Smooth 3.0
 by Alpha N (@Alpha0NemesiSS)
 
-What it does
-------------
-- Diagnoses and fixes Windows settings that hurt GameLoop and MuMu Player
-  (Nemu core v4 / Chinese builds, MuMuVMM core 12 / v5.x, MuMu 6.0).
-- Live Boost: runs in the background while you play. Raises the emulator engine
-  process to High priority and opts it out of Windows power / EcoQoS throttling,
-  optionally lowers competing background apps (>8% CPU) to Below Normal
-  (restored on stop, never closes anything), and tracks live stats plus a
-  scheduler-stall counter.
-- PresentMon FPS & Frame-Time Panel: live read-only Windows ETW frame telemetry
-  powered by Intel PresentMon (v1.x and v2.x compatible) — Live FPS, Avg FPS,
-  1% Low, 0.1% Low, Avg / P95 / P99 frame times (ms), jitter, stutters,
-  smoothness score (0-100), dual live frame-time/FPS graphs, frame-time
-  distribution histogram, Present Mode & GPU Busy readout, and CSV export.
-  Includes built-in one-click official PresentMon downloader and manual picker.
-- Reversible fixes: GPU preference (high-performance GPU), fullscreen
-  optimizations, High performance power plan, Windows Game Bar background
-  capture toggle, optional hypervisor toggle, and Windows GPU driver shader
-  cache clearing. Every registry/system change is backed up in
-  %APPDATA%\RenderSmooth\backup.json and can be undone at any time.
+What's New in This Build
+------------------------
+- Render Smooth 3.0 Dark Violet UI matching the exact Render Smooth 3.0 design
+  tokens (#0B0714 surface, #110B1E sidebar, #171028 cards, #7C3AED primary,
+  #A855F7 glow, #C084FC lavender, #34D399 success, #FBBF24 warning, #FB7185 error).
+- Added a dedicated Home landing page with Render Health score, 4 live overview
+  cards (Diagnostics, Fixes Working, Live Boost, Bundled PresentMon FPS), and
+  one-click interactive quick controls.
+- Replaced dark Windows 'clam' checkboxes with custom high-contrast interactive
+  checkboxes (SmoothCheckBox) everywhere — clicking any fix or option checkbox
+  immediately applies/toggles it, queries live Windows Registry / powercfg /
+  bcdedit state, and clearly shows a live badge:
+    ● APPLIED · WORKING  |  ● WORKING (N boosted)  |  ● WORKING (NN.N FPS)
+    ○ NOT APPLIED        |  ○ OFF                  |  ⚠ NEEDS ADMIN / ADD EXE
+- Intel PresentMon 2.3.1 x64 (signed by Intel Corporation) is now BUNDLED
+  directly inside RenderSmooth.exe (and assets/PresentMon.exe) — zero separate
+  download required! It automatically extracts to %APPDATA%\RenderSmooth\bin\PresentMon.exe
+  on launch so FPS & frame-time monitoring works out of the box offline.
+
+Pages & Features
+----------------
+- Home: landing dashboard, live Render Health score, overview cards, and quick
+  interactive checkboxes with live working status indicators.
+- Diagnose: inspects Windows build, CPU, RAM, Hyper-V/VBS, Memory Integrity,
+  GPUs/drivers, power plan, Game Bar background capture, GameLoop & MuMu Player
+  (Nemu core v4 / Chinese builds, MuMuVMM core 12 / v5.x, MuMu 6.0) with quick
+  one-click fix buttons and report export.
+- FPS & Frame Time: built-in Intel PresentMon 2.3.1 read-only Windows ETW
+  telemetry — Live FPS, Avg FPS, 1% Low, 0.1% Low, Avg / P95 / P99 frame times
+  (ms), jitter, stutters, smoothness score (0-100), dual live frame-time & FPS
+  graphs, frame-time distribution histogram, Present Mode & GPU Busy readout,
+  and CSV export.
+- Fixes: 6 reversible Windows & emulator fixes with live verified working status
+  badges, per-row Apply/Undo buttons, batch Apply/Undo, target exe manager, and
+  automatic backup in %APPDATA%\RenderSmooth\backup.json.
+- Live Boost: background engine scheduler that raises GameLoop & MuMu Player
+  engine processes to High priority and opts them out of Windows EcoQoS /
+  power throttling, optionally lowers competing background apps (>8% CPU) to
+  Below Normal (restored on stop, never closes anything), tracks live stats &
+  scheduler stalls, and mirrors live PresentMon FPS telemetry.
+- Activity Log & Settings: color-coded event log (copy/save/clear), auto-start
+  preferences, backup folder shortcut, and one-click Undo Every Applied Fix.
 
 Usage
 -----
 1. Run RenderSmooth.exe as Administrator (or run: pip install psutil && python rendersmooth.py).
    Administrator rights are required for the hypervisor fix and PresentMon ETW capture.
-2. Diagnose tab: click "Run Diagnosis" to inspect your PC and emulators.
-3. FPS & Frame Time tab: click "Download Official PresentMon" (or browse to
-   PresentMon.exe), select your target emulator (Auto or specific PID), and click
-   "Start FPS Monitor".
-4. Fixes tab: apply or undo reversible fixes for detected emulator executables.
-5. Live Boost tab: select GameLoop and/or MuMu Player and click "Start Live Boost".
+2. Home page: see system health, live status cards, and toggle quick controls
+   with instant working-status feedback.
+3. Fixes page: click any checkbox or Apply button to apply immediately — the
+   green "● APPLIED · WORKING" badge verifies live Windows state.
+4. FPS & Frame Time page: click the PresentMon checkbox or "Start Monitor" —
+   Intel PresentMon 2.3.1 is already bundled inside RenderSmooth.exe.
+5. Live Boost page: check GameLoop / MuMu Player and click "Start Live Boost".
 
 Hard Safety Rules
 -----------------
@@ -43,4 +66,4 @@ Hard Safety Rules
 
 Logo & Branding
 ---------------
-- Uses assets/logo.png, assets/logo.ico, and assets/header banner.png automatically.
+- Preserves assets/logo.png, assets/header banner.png, assets/logo.ico untouched.
